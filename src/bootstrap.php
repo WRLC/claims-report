@@ -29,6 +29,12 @@ function case_type_key(string $type): string { return match(strtolower(trim($typ
 function case_type_label(string $type): string { return match(case_type_key($type)){'local'=>'Local','cls'=>'CLS','p2p'=>'P2P','ill'=>'ILL',default=>'Unconfirmed'}; }
 function case_type_badge(string $type): string { $key=case_type_key($type);return '<span class="case-type-pill case-type-'.$key.'">'.h(case_type_label($type)).'</span>'; }
 function email_addresses(string $value): array { $emails=array_map('trim',explode(',',$value));return array_values(array_unique(array_filter($emails,static fn(string $email): bool=>$email!==''))); }
+function alma_patron_email(array $patron): string {
+ $emails=$patron['contact_info']['email']??$patron['contact_info']['emails']['email']??[];
+ if(isset($emails['email_address'])||isset($emails['email']))$emails=[$emails];
+ $first='';foreach((array)$emails as $email){if(!is_array($email))continue;$address=trim((string)($email['email_address']??$email['email']??''));if($address==='')continue;if($first==='')$first=$address;if(filter_var($email['preferred']??false,FILTER_VALIDATE_BOOLEAN))return $address;}
+ return $first;
+}
 function valid_email_list(string $value,bool $allowEmpty=true): bool {
  $value=trim($value);if($value==='')return $allowEmpty;
  $parts=array_map('trim',explode(',',$value));if(in_array('',$parts,true))return false;
@@ -242,7 +248,7 @@ function alma_item_partner_university(array $item,array $loan=[]): string {
  $records=[$item['item_data']??null,$item,$loan['item_data']??null,$loan];
  $value='';foreach($records as $record){$candidate=alma_find_item_institution($record);if($candidate!==''){$value=$candidate;break;}}
  if($value==='')return '';
- $q=db()->prepare('SELECT name FROM institutions WHERE active=1 AND (LOWER(TRIM(name))=LOWER(TRIM(?)) OR LOWER(TRIM(slug))=LOWER(TRIM(?)) OR LOWER(TRIM(alma_code))=LOWER(TRIM(?))) LIMIT 1');$q->execute([$value,$value,$value]);$name=$q->fetchColumn();if($name)return (string)$name;
+ $q=db()->prepare('SELECT name FROM institutions WHERE active=1 AND (LOWER(TRIM(name))=LOWER(TRIM(?)) OR LOWER(TRIM(slug))=LOWER(TRIM(?)) OR LOWER(TRIM(alma_code))=LOWER(TRIM(?))) LIMIT 1');$q->execute([$value,$value,$value]);$name=$q->fetchColumn();if($name){$contact=db()->prepare('SELECT university FROM resource_sharing_contacts WHERE LOWER(TRIM(university))=LOWER(TRIM(?)) ORDER BY id LIMIT 1');$contact->execute([(string)$name]);$contactName=$contact->fetchColumn();return $contactName?(string)$contactName:(string)$name;}
  $labels=['au'=>'American University','cua'=>'Catholic University of America','gallaudet'=>'Gallaudet University','gmu'=>'George Mason University','georgetown'=>'Georgetown University','gw'=>'George Washington University','howard'=>'Howard University','marymount'=>'Marymount University','trinitydc'=>'Trinity Washington University','udc'=>'University of the District of Columbia'];$aliases=['AU'=>'au','AU LAW'=>'au','CU'=>'cua','CU LAW'=>'cua','GA'=>'gallaudet','GM'=>'gmu','GT'=>'georgetown','GT LAW'=>'georgetown','GW'=>'gw','GW HIM'=>'gw','GW LAW'=>'gw','HU'=>'howard','HU LOUIS'=>'howard','HU LAW'=>'howard','MU'=>'marymount','TU'=>'trinitydc','UDC'=>'udc','UDC LAW'=>'udc'];$slug=$aliases[strtoupper($value)]??'';
  if($slug!==''){$q=db()->prepare('SELECT name FROM institutions WHERE active=1 AND LOWER(TRIM(slug))=LOWER(TRIM(?)) LIMIT 1');$q->execute([$slug]);$name=$q->fetchColumn();if($name)return (string)$name;}
  $q=db()->prepare('SELECT university FROM resource_sharing_contacts WHERE LOWER(TRIM(university))=LOWER(TRIM(?)) ORDER BY id LIMIT 1');$q->execute([$value]);$name=$q->fetchColumn();if($name)return (string)$name;
@@ -335,6 +341,14 @@ function alma_classify_patron_loans(array $patron,string $homeMember,array $loan
   $loans[$index]['_claims_classification_status']=$category!==null?'confirmed':($classification['status']??'unresolved');
   $loans[$index]['_claims_partner_name']=$partnerName;
   $loans[$index]['_claims_partner_email']=$contactEmail!==''?$contactEmail:(string)($classification['partner_email']??'');
+  $loans[$index]['_claims_case_reason']=(string)($classification['reason']??'');
+  $loans[$index]['_claims_lending_identifier']=(string)($classification['lending_identifier']??'');
+  $loans[$index]['_claims_partner_code']=(string)($classification['partner_code']??'');
+  $loans[$index]['_claims_partner_matched']=(bool)($classification['partner_matched']??false);
+  $itemData=$item['item_data']??$item;$bibData=$item['bib_data']??[];
+  $loans[$index]['_claims_item_title']=(string)($bibData['title']??$itemData['title']??$loan['title']??'');
+  $loans[$index]['_claims_item_author']=(string)($bibData['author']??$itemData['author']??$loan['author']??'');
+  $loans[$index]['_claims_item_mms_id']=(string)($bibData['mms_id']??$itemData['mms_id']??'');
  }
  return $loans;
 }
@@ -366,27 +380,67 @@ function alma_delete_user_note(string $slug,string $patronId,array $record,strin
  $remaining=$verify['data']['user_note']??$verify['data']['user_notes']['user_note']??[];if(isset($remaining['note_text']))$remaining=[$remaining];$remainingCount=0;foreach((array)$remaining as $note)if(is_array($note)&&hash('sha256',json_encode($note,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_INVALID_UTF8_SUBSTITUTE))===$noteKey)$remainingCount++;if($remainingCount!==$matchingCount-1)return ['ok'=>false,'error'=>'Alma accepted the update, but the requested note deletion could not be verified.'];
  return ['ok'=>true];
 }
-function save_notification(int $cid,string $channel,string $recipient,string $template,bool $ok,string $error=''): array { $q=db()->prepare('INSERT INTO notification_log(case_id,channel,recipient,template_key,status,error_text) VALUES(?,?,?,?,?,?)');$q->execute([$cid,$channel,$recipient,$template,$ok?'sent':'failed',$error?:null]);event($cid,'notification_'.$channel,($ok?'Sent ':'Failed ').$channel.' notification',['template'=>$template,'recipient'=>$recipient,'error'=>$error]);return ['channel'=>$channel,'ok'=>$ok,'error'=>$error]; }
+function save_notification(int $cid,string $channel,string $recipient,string $template,bool $ok,string $error=''): array { $q=db()->prepare('INSERT INTO notification_log(case_id,channel,recipient,template_key,status,error_text) VALUES(?,?,?,?,?,?)');$q->execute([$cid,$channel,$recipient,$template,$ok?'sent':'failed',$error?:null]);$kind=str_starts_with($template,'partner_')?'partner email':'email';event($cid,'notification_'.$channel,($ok?'Sent ':'Failed ').$kind.' to '.$recipient,['template'=>$template,'recipient'=>$recipient,'error'=>$error]);return ['channel'=>$channel,'ok'=>$ok,'error'=>$error]; }
 function email_only_preference(array $case): string {
  $preference=(string)($case['patron_notice_channel']??'email');
  if(in_array($preference,['email','none'],true))return $preference;
  return trim((string)($case['patron_email']??''))!==''?'email':'none';
 }
+function app_mail(string $recipient,string $subject,string $body,array $headers=[]): bool {
+ $from=trim(str_replace(["\r","\n"],'',envv('MAIL_FROM','claims@wrlc.org')));
+ if(!filter_var($from,FILTER_VALIDATE_EMAIL))$from='claims@wrlc.org';
+ $fromName=trim(str_replace(["\r","\n"],'',envv('MAIL_FROM_NAME','WRLC Claims Tracker')));
+ $mailHeaders=array_merge(['From: '.$fromName.' <'.$from.'>','Content-Type: text/plain; charset=UTF-8'],$headers);
+ return @mail($recipient,$subject,$body,implode("\r\n",$mailHeaders),'-f'.escapeshellarg($from));
+}
 function notify_case(array $c,string $template,string $subject,string $body,?string $email=null): array {
  $channel=str_starts_with($template,'partner_')?'partner':email_only_preference($c);if($channel==='none')return [];
+ if($channel==='partner'&&(int)($c['partner_notify_email']??0)!==1)return [];
  $to=$channel==='partner'?$c['partner_email']:($email?:$c['patron_email']);if(!$to)return [];
- $headers=['From: '.envv('MAIL_FROM_NAME','WRLC Claims Returned').' <'.envv('MAIL_FROM','claims@localhost').'>','Content-Type: text/plain; charset=UTF-8'];
  $recipients=$channel==='partner'?email_addresses((string)$to):[(string)$to];$results=[];
- foreach($recipients as $recipient){$ok=filter_var($recipient,FILTER_VALIDATE_EMAIL)&&@mail($recipient,$subject,$body,implode("\r\n",$headers));$results[]=save_notification((int)$c['id'],'email',$recipient,$template,$ok,$ok?'':'mail() rejected the message or the address is invalid.');}
+ foreach($recipients as $recipient){$ok=filter_var($recipient,FILTER_VALIDATE_EMAIL)&&app_mail($recipient,$subject,$body);$results[]=save_notification((int)$c['id'],'email',$recipient,$template,$ok,$ok?'':'mail() rejected the message or the address is invalid.');}
  return $results;
+}
+function partner_notification_body(array $case,string $reason,?string $partnerLink=null,string $caseEvent='updated',?array $staff=null): string {
+ $action=in_array($caseEvent,['opened','updated'],true)?$caseEvent:'updated';
+ $stage=(string)($case['stage']??'');
+ if(str_starts_with($stage,'search_'))$searchStatus='Search '.substr($stage,7);
+ elseif(($case['resolution']??'')==='complete')$searchStatus='Item found';
+ elseif(($case['resolution']??'')==='not_found')$searchStatus='Item not found';
+ else $searchStatus=ucfirst(str_replace('_',' ',$stage?:'In progress'));
+ $nextAction=trim((string)($case['next_action_at']??''));$nextAction=$nextAction!==''?(strtotime($nextAction)?date('M j, Y',strtotime($nextAction)):'Not scheduled'):'Not scheduled';
+ $body="Hello ".(trim((string)($case['partner_name']??''))?:'partner library')." team,\n\n";
+ $body.="You are receiving this message because this Claims Returned case was {$action} in WRLC Claims Tracker.\n\n";
+ $body.="Your address is listed in the Partner email field for this case. Partner email notifications are enabled.\n\n";
+ $body.="Reason for this email: {$reason}\n\nCase details\n";
+ $body.="Item: ".(trim((string)($case['item_title']??''))?:'Not provided')."\n";
+ $body.="Author: ".(trim((string)($case['item_author']??''))?:'Not provided')."\n";
+ $body.="Barcode: ".(trim((string)($case['item_barcode']??''))?:'Not provided')."\n";
+ $body.="MMS ID: ".(trim((string)($case['item_mms_id']??''))?:'Not provided')."\n";
+ $body.="Case type: ".case_type_label((string)($case['loan_type']??''))."\n";
+ $body.="Search status: {$searchStatus}\nNext search date: {$nextAction}\n\nAssigned contact\n";
+ $body.=partner_staff_contact($staff);
+ if($partnerLink!==null)$body.="\n\nOpen this secure link to review partner search status:\n{$partnerLink}\nUse the link to submit updates.";
+ $body.="\n\nCase reference: ".(string)($case['public_id']??'');
+ return $body;
+}
+function notify_partner_update(array $case,string $subject,string $message,string $caseEvent='updated'): array {
+ if((int)($case['partner_notify_email']??0)!==1||trim((string)($case['partner_email']??''))==='')return [];
+ $partnerLink=null;
+ if(($case['stage']??'')!=='closed'){
+  $token=bin2hex(random_bytes(32));$q=db()->prepare('UPDATE claims_cases SET partner_token_hash=?,partner_token_expires_at=? WHERE id=?');$q->execute([hash('sha256',$token),gmdate('Y-m-d H:i:s',strtotime('+90 days')),(int)$case['id']]);
+  $partnerLink=app_url().'/case.php?partner='.rawurlencode($token);
+ }
+ $staff=null;if(!empty($case['assigned_to'])){$q=db()->prepare('SELECT u.display_name,u.email,i.name institution_name FROM users u JOIN institutions i ON i.id=u.institution_id WHERE u.id=?');$q->execute([(int)$case['assigned_to']]);$staff=$q->fetch()?:null;}
+ $body=partner_notification_body($case,$message,$partnerLink,$caseEvent,$staff);
+ return notify_case($case,'partner_update',$subject,$body,(string)$case['partner_email']);
 }
 function notify_case_assignee(array $case,array $assignee): array {
  $to=trim((string)($assignee['email']??''));
  if(!filter_var($to,FILTER_VALIDATE_EMAIL))return save_notification((int)$case['id'],'email',$to?:'(missing email)','staff_assignment',false,'Assigned staff account has no valid email address.');
  $url=app_url().'/case.php?id='.(int)$case['id'];
  $body="Hello {$assignee['display_name']},\n\nA Claims Returned case has been assigned to you.\n\nCase: {$case['public_id']}\nPatron: {$case['patron_name']} ({$case['patron_primary_id']})\nItem: {$case['item_title']}\nBarcode: ".($case['item_barcode']?:'Not available')."\nNext search date: ".($case['next_action_at']?:'Not set')."\n\nView the case: {$url}";
- $headers=['From: '.envv('MAIL_FROM_NAME','WRLC Claims Returned').' <'.envv('MAIL_FROM','claims@localhost').'>','Content-Type: text/plain; charset=UTF-8'];
- $ok=@mail($to,'Claims Returned case assigned: '.$case['item_title'],$body,implode("\r\n",$headers));
+ $ok=app_mail($to,'Claims Returned case assigned: '.$case['item_title'],$body);
  return save_notification((int)$case['id'],'email',$to,'staff_assignment',$ok,$ok?'':'mail() rejected the message.');
 }
 function send_password_reset_link(string $email): bool {
@@ -401,13 +455,21 @@ function send_password_reset_link(string $email): bool {
   $pdo->commit();
  }catch(Throwable $error){if($pdo->inTransaction())$pdo->rollBack();throw $error;}
  $displayName=trim(str_replace(["\r","\n"],' ',(string)$account['display_name']));
- $from=envv('MAIL_FROM','claims@localhost');$fromName=str_replace(["\r","\n"],' ',envv('MAIL_FROM_NAME','WRLC Claims Returned'));
  $url=app_url().'/reset-password.php?token='.rawurlencode($token);
- $body="Hello {$displayName},\n\nSomeone requested a password reset for your Claims Returned account. Verify your email address and choose a new password using this one-time link:\n\n{$url}\n\nThe link expires in one hour. If you did not request this, you can ignore this message; your password will not change.";
- $headers=['From: '.$fromName.' <'.$from.'>','Content-Type: text/plain; charset=UTF-8'];
- if(@mail((string)$account['email'],'Reset your Claims Returned password',$body,implode("\r\n",$headers)))return true;
+ $body="Hello {$displayName},\n\nSomeone requested a password reset for your WRLC Claims Tracker account. Verify your email address and choose a new password using this one-time link:\n\n{$url}\n\nThe link expires in one hour. If you did not request this, you can ignore this message; your password will not change.";
+ if(app_mail((string)$account['email'],'Reset your WRLC Claims Tracker password',$body))return true;
  $removeToken=$pdo->prepare('DELETE FROM password_reset_tokens WHERE token_hash=?');$removeToken->execute([$tokenHash]);
  return false;
+}
+function send_account_verification_link(int $userId): bool {
+ $q=db()->prepare('SELECT email,display_name FROM users WHERE id=? AND active=0 LIMIT 1');$q->execute([$userId]);$account=$q->fetch();if(!$account)return false;
+ $token=bin2hex(random_bytes(32));$tokenHash=hash('sha256',$token);$pdo=db();
+ $remove=$pdo->prepare('DELETE FROM account_verification_tokens WHERE user_id=?');$remove->execute([$userId]);
+ $save=$pdo->prepare('INSERT INTO account_verification_tokens(user_id,token_hash,expires_at) VALUES(?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR))');$save->execute([$userId,$tokenHash]);
+ $displayName=trim(str_replace(["\r","\n"],' ',(string)$account['display_name']));
+ $url=app_url().'/verify-account.php?token='.rawurlencode($token);$body="Hello {$displayName},\n\nYour WRLC Claims Tracker account has been created. Verify your email address and choose a password using this one-time link:\n\n{$url}\n\nThe link expires in 24 hours. If you did not expect this account, you can ignore this message.";
+ if(app_mail((string)$account['email'],'Verify your WRLC Claims Tracker account',$body))return true;
+ $remove=db()->prepare('DELETE FROM account_verification_tokens WHERE token_hash=?');$remove->execute([$tokenHash]);return false;
 }
 function alma_note_email_statuses(array $notes,string $patronId): array {
  $references=[];$noteKinds=[];
@@ -463,7 +525,7 @@ function alma_note_email_statuses(array $notes,string $patronId): array {
 }
 function patron_notice_text(array $c,string $text): string { $details="Item details:\nTitle: {$c['item_title']}\nBarcode: ".($c['item_barcode']?:'Not available')."\nAuthor: ".($c['item_author']?:'Not available')."\nMMS ID: ".($c['item_mms_id']?:'Not available');return $text."\n\n{$details}\nCase: {$c['public_id']}"; }
 function notice_message(array $c,string $text): array { $body="Hello {$c['patron_name']},\n\n".patron_notice_text($c,$text)."\n\nPlease contact your library if you have questions.";return notify_case($c,'milestone','Claims Returned update: '.$c['item_title'],$body); }
-function render_start(string $title): void { $f=take_flash();$u=user();echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' · Claims Returned</title><link rel="icon" type="image/png" href="assets/brand/wrlc-logo-8.png"><link rel="apple-touch-icon" href="assets/brand/wrlc-logo-8.png"><link rel="stylesheet" href="assets/app.css?v=login-links-20261116"><script src="assets/patron-notes.js" defer></script><script src="assets/patron-lookup-progress.js?v=20261117e" defer></script></head><body><header><a class="brand" href="index.php"><img class="brand-logo" src="assets/brand/wrlc-logo-8-white.png" alt="WRLC"><span>Claims Returned</span></a><nav><a class="header-nav-button" href="about.php">About</a>';if(logged_in()){echo '<a class="header-nav-button" href="admin.php?section=resource-sharing">Resource Sharing Contact List</a>';if(is_super_user())echo '<a class="header-nav-button" href="admin.php">Institution accounts</a>';echo '<span>'.h($u['display_name']).' · '.h(institution_label((string)$u['institution_name'])).'</span>';if(can_manage_accounts())echo '<a class="header-nav-button" href="admin.php">Admin</a>';echo '<a class="header-nav-button header-signout" href="logout.php">Sign out</a>';}echo '</nav></header><main>';if($f)echo '<div class="flash '.h($f[1]).'">'.h($f[0]).'</div>'; }
+function render_start(string $title): void { $f=take_flash();$u=user();echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.h($title).' · WRLC Claims Tracker</title><link rel="icon" type="image/png" href="assets/brand/wrlc-logo-8.png"><link rel="apple-touch-icon" href="assets/brand/wrlc-logo-8.png"><link rel="stylesheet" href="assets/app.css?v=queue-layout-20261119"><script src="assets/patron-notes.js" defer></script><script src="assets/patron-lookup-progress.js?v=20261117g" defer></script></head><body><header><a class="brand" href="index.php"><img class="brand-logo" src="assets/brand/wrlc-logo-8-white.png" alt="WRLC"><span>WRLC Claims Tracker</span></a><nav><a class="header-nav-button" href="about.php">About</a>';if(logged_in()){echo '<a class="header-nav-button" href="admin.php?section=resource-sharing">Resource Sharing Contact List</a>';if(is_super_user())echo '<a class="header-nav-button" href="admin.php">Institution accounts</a>';echo '<span>'.h($u['display_name']).' · '.h(institution_label((string)$u['institution_name'])).'</span>';if(can_manage_accounts())echo '<a class="header-nav-button" href="admin.php">Admin</a>';echo '<a class="header-nav-button header-signout" href="logout.php">Sign out</a>';}echo '</nav></header><main>';if($f)echo '<div class="flash '.h($f[1]).'">'.h($f[0]).'</div>'; }
 function render_end(): void {
  echo '</main><svg class="ui-icon-definitions" aria-hidden="true" focusable="false"><symbol id="ui-icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></symbol><symbol id="ui-icon-contacts" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M7 5V3h10v2M7 10h.01M11 10h6M7 15h.01M11 15h6"/></symbol><symbol id="ui-icon-users" viewBox="0 0 24 24"><path d="M16 20v-1.5a4.5 4.5 0 0 0-4.5-4.5h-4A4.5 4.5 0 0 0 3 18.5V20m6.5-9a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7-7.7a4 4 0 0 1 0 7.7m1 3h.5a4 4 0 0 1 4 4V20"/></symbol><symbol id="ui-icon-logout" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></symbol><symbol id="ui-icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol><symbol id="ui-icon-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></symbol><symbol id="ui-icon-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></symbol><symbol id="ui-icon-building" viewBox="0 0 24 24"><path d="M3 21h18M5 21V5l7-3 7 3v16M9 9h1m4 0h1m-6 4h1m4 0h1m-5 8v-4h4v4"/></symbol><symbol id="ui-icon-book" viewBox="0 0 24 24"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v18H6.5A2.5 2.5 0 0 0 4 22zM4 4.5v15A2.5 2.5 0 0 1 6.5 17H20"/></symbol><symbol id="ui-icon-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></symbol><symbol id="ui-icon-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 4h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></symbol><symbol id="ui-icon-note" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8m-8 4h8"/></symbol><symbol id="ui-icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="ui-icon-network" viewBox="0 0 24 24"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="m8.7 10.7 6.6-3.4m-6.6 6 6.6 3.4"/></symbol><symbol id="ui-icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="ui-icon-edit" viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11z"/></symbol><symbol id="ui-icon-trash" viewBox="0 0 24 24"><path d="M4 7h16m-10 0V4h4v3m4 0-1 14H7L6 7m3 4v6m6-6v6"/></symbol><symbol id="ui-icon-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></symbol><symbol id="ui-icon-save" viewBox="0 0 24 24"><path d="M4 3h14l3 3v15H3V4a1 1 0 0 1 1-1Zm3 0v6h10V3m-9 18v-8h9v8"/></symbol><symbol id="ui-icon-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></symbol><symbol id="ui-icon-arrow" viewBox="0 0 24 24"><path d="M19 12H5m7 7-7-7 7-7"/></symbol><symbol id="ui-icon-location" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol></svg><script>
 (()=>{
@@ -475,4 +537,4 @@ function render_end(): void {
  document.querySelectorAll("h1,h2,h3").forEach(heading=>addIcon(heading,identify(heading.textContent),"heading-icon"));
  document.querySelectorAll("header nav a,.page-title>a,.button,button").forEach(action=>addIcon(action,actionIcon(action.textContent),"action-icon"));
 })();
-</script><footer>Claims Returned · Consortium case tracking</footer></body></html>'; }
+</script><footer>WRLC Claims Tracker · Consortium case tracking</footer></body></html>'; }

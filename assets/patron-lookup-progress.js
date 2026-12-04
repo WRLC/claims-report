@@ -56,13 +56,18 @@
         _csrf: rows.dataset.csrf,
         action: "select_item",
         patron_primary_id: rows.dataset.patronId,
+        patron_home_member: rows.dataset.homeMember,
         institution_id: rows.dataset.institutionId,
         loan_primary_id: loan._alma_primary_id || rows.dataset.patronId,
         loan_member: loan._alma_member || "",
+        loan_id: loan.loan_id || "",
+        request_id: loan.request_id || "",
         loan_case_category: loan._claims_case_type || "unconfirmed",
         loan_classification_status: loan._claims_classification_status || "unresolved",
         loan_partner_name: loan._claims_partner_name || "",
-        loan_partner_email: loan._claims_partner_email || ""
+        loan_partner_email: loan._claims_partner_email || "",
+        _case_snapshot: loan._case_snapshot || "",
+        _case_snapshot_signature: loan._case_snapshot_signature || ""
       };
       for (const [name, value] of Object.entries(fields)) {
         const input = document.createElement("input");
@@ -77,6 +82,7 @@
       button.value = loan.item_barcode || "";
       button.className = "secondary";
       button.textContent = loan.title || "Untitled item";
+      button.disabled = !loan._case_snapshot || !loan._case_snapshot_signature;
       form.append(button);
       cell(form);
       cell(loan.item_barcode);
@@ -168,6 +174,7 @@
 
   const loadAccounts = (profile, accounts) => {
     rows.dataset.institutionId = profile.institution_id || rows.dataset.institutionId;
+    rows.dataset.homeMember = profile.home_member || rows.dataset.homeMember;
     const results = new Array(accounts.length);
     let completed = 0;
     let homeReady = true;
@@ -208,7 +215,9 @@
       home_primary_id: data.home_primary_id,
       source_link_id: data.source_link_id,
       source_institution_code: data.source_institution_code,
-      institution_id: data.institution_id
+      institution_id: data.institution_id,
+      patron_name: data.patron_name || "",
+      patron_email: data.patron_email || ""
     };
     loadAccounts(accountProfile, data.accounts || []);
   });
@@ -219,7 +228,7 @@
       rows.dataset.institutionId = data.institution_id || rows.dataset.institutionId;
       const section = table.closest("section");
       const heading = section ? section.querySelector("h2") : null;
-      if (heading && data.name) heading.textContent = `Checked-out items for ${data.name}${data.institution_name ? ` · ${data.institution_name}` : ""}`;
+      if (heading && data.name) heading.textContent = `Checked out items for ${data.name}${data.email ? ` (${data.email})` : ""}${data.institution_name ? ` - ${data.institution_name}` : ""}`;
       renderRows(data.loans || []);
       initialHomeRows = Array.from(rows.children).map(row => row.cloneNode(true));
       renderNotes(data.notes, data.home_member, data.can_delete_patron_notes);
@@ -228,7 +237,9 @@
         home_primary_id: data.home_primary_id,
         source_link_id: data.source_link_id,
         source_institution_code: data.source_institution_code,
-        institution_id: data.institution_id
+        institution_id: data.institution_id,
+        patron_name: data.name || "",
+        patron_email: data.email || ""
       });
     }).catch(error => { enableProvisionalHome(); status.textContent = error.message; });
   } else {

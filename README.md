@@ -1,4 +1,4 @@
-# WRLC Claims Returned
+# WRLC Claims Tracker
 
 A multi-institution staff tracker for Claims Returned cases. Each staff login is scoped to one member institution. Staff can open cases, look up patrons and item barcodes in that institution's Alma, assign cases, record four spaced searches, coordinate a partner search using a case-specific link, send patron notices by email, and review an audit history. Alma remains authoritative for circulation actions; this app does not check items in or change charges.
 
@@ -19,7 +19,7 @@ A multi-institution staff tracker for Claims Returned cases. Each staff login is
 6. Configure the member slugs and matching `ALMA_KEY_<SLUG>` environment values. For example, slug `gw-law` maps to `ALMA_KEY_GW_LAW`.
 7. Run locally with `php -S 127.0.0.1:8080 -t .` and visit `/login.php`.
 
-When upgrading an existing database, apply `migrations/2026-11-16-password-reset-tokens.sql` once before enabling password recovery. Then run `php bin/migrate-access-levels.php` once before using the new access levels. Before enabling account deletion, apply `migrations/2026-11-12-user-deletion.sql` once so case and activity history is retained with deleted-user references cleared. Existing `staff` and `viewer` accounts become `user`; existing `admin` accounts remain admins. Run `php bin/migrate-email-only.php` once to convert SMS or combined notice preferences to email when an address exists, otherwise to manual / none. Run `php bin/migrate-partner-notifications.php` once to add the partner email notification preference. Apply `migrations/2026-11-13-resource-sharing-contacts.sql` to create the contact table, then `migrations/2026-11-13-resource-sharing-university.sql` to ensure its University field matches the current partner-library vocabulary. Admins can import the Google Sheets CSV from the Admin page.
+When upgrading an existing database, apply `migrations/2026-11-16-password-reset-tokens.sql` once before enabling password recovery. Run `php bin/migrate-account-verification.php` once to create the account verification token table and activate all existing accounts; new accounts will remain pending until their email is verified and they set a password. Then run `php bin/migrate-access-levels.php` once before using the new access levels. Before enabling account deletion, apply `migrations/2026-11-12-user-deletion.sql` once so case and activity history is retained with deleted-user references cleared. Existing `staff` and `viewer` accounts become `user`; existing `admin` accounts remain admins. Run `php bin/migrate-email-only.php` once to convert SMS or combined notice preferences to email when an address exists, otherwise to manual / none. Run `php bin/migrate-partner-notifications.php` once to add the partner email notification preference. Apply `migrations/2026-11-13-resource-sharing-contacts.sql` to create the contact table, then `migrations/2026-11-13-resource-sharing-university.sql` to ensure its University field matches the current partner-library vocabulary. Admins can import the Google Sheets CSV from the Admin page.
 
 For the first test-server deployment, keep `ALMA_ENABLE_NOTE_UPDATES=false`; validate read access and the case workflow first. Then enable it only after confirming the institution's note type, API permissions, and update behavior in an Alma sandbox. The updater reads the full patron object, preserves the returned note list, appends a private internal note, and sends the full object back because Alma's user update operation can replace user segments. Test this carefully with representative internal and externally managed patron records before production.
 
@@ -42,7 +42,7 @@ Partner Library matching uses the returned item-owning member first for CLS, the
 
 ## User accounts
 
-Admins can find accounts by name, email, or institution; look up a staff member by Alma user ID to prefill a new account; assign an institution and access level; disable accounts; and set new passwords. Passwords are stored as one-way hashes and cannot be extracted. Admins reset them by entering a replacement password.
+Admins can find accounts by name, email, or institution; look up a staff member by Alma user ID to prefill a new account; assign an institution and access level; change account status; and set replacement passwords. New accounts are pending until the account owner verifies their email and sets a password from the emailed link. Passwords are stored as one-way hashes and cannot be extracted. Super Users can manage account status for their own institution but cannot change Admin accounts.
 
 ## Azure Web App
 

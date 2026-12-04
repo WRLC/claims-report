@@ -8,8 +8,8 @@
   let sortedColumn = -1;
   let direction = 1;
 
-  const sortBy = (column) => {
-    direction = sortedColumn === column ? -direction : 1;
+  const sortBy = (column, initialDirection = 1) => {
+    direction = sortedColumn === column ? -direction : initialDirection;
     sortedColumn = column;
     const rows = Array.from(body.rows).filter((row) => row.cells.length === headers.length);
 
@@ -21,6 +21,13 @@
       if (column === 6) {
         const aDate = Date.parse(a);
         const bDate = Date.parse(b);
+        const aValid = Number.isFinite(aDate);
+        const bValid = Number.isFinite(bDate);
+        if (aValid !== bValid) return aValid ? -1 : 1;
+        comparison = aValid ? aDate - bDate : collator.compare(a, b);
+      } else if (column === 8) {
+        const aDate = Date.parse(left.cells[column].dataset.created || "");
+        const bDate = Date.parse(right.cells[column].dataset.created || "");
         const aValid = Number.isFinite(aDate);
         const bValid = Number.isFinite(bDate);
         if (aValid !== bValid) return aValid ? -1 : 1;
@@ -51,4 +58,6 @@
       }
     });
   });
+
+  sortBy(8, -1);
 })();

@@ -30,17 +30,25 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     if($existing['active'])send_password_reset_link($email);
    }else{
     $recipientQuery=db()->prepare("SELECT email FROM users WHERE institution_id=? AND role='super_user' AND active=1 ORDER BY id");
-    $recipientQuery->execute([$institutionId]);$recipients=array_values(array_unique(array_filter(array_map('trim',$recipientQuery->fetchAll(PDO::FETCH_COLUMN)),static fn(string $address): bool=>(bool)filter_var($address,FILTER_VALIDATE_EMAIL))));
-    if(!$recipients)$recipients=array_values(array_unique(array_filter(array_map('trim',db()->query("SELECT email FROM users WHERE role='admin' AND active=1 ORDER BY id")->fetchAll(PDO::FETCH_COLUMN)),static fn(string $address): bool=>(bool)filter_var($address,FILTER_VALIDATE_EMAIL))));
+    $recipientQuery->execute([$institutionId]);$superUserRecipients=array_values(array_unique(array_filter(array_map('trim',$recipientQuery->fetchAll(PDO::FETCH_COLUMN)),static fn(string $address): bool=>(bool)filter_var($address,FILTER_VALIDATE_EMAIL))));
+    $adminRecipients=array_values(array_unique(array_filter(array_map('trim',db()->query("SELECT email FROM users WHERE role='admin' AND active=1 ORDER BY id")->fetchAll(PDO::FETCH_COLUMN)),static fn(string $address): bool=>(bool)filter_var($address,FILTER_VALIDATE_EMAIL))));
+    // Every active Admin receives each request; also notify Super Users for
+    // the selected institution when they have valid email addresses.
+    $recipients=array_values(array_unique(array_merge($adminRecipients,$superUserRecipients)));
     if($recipients){
-     $from=envv('MAIL_FROM','claims@localhost');$fromName=str_replace(["\r","\n"],' ',envv('MAIL_FROM_NAME','WRLC Claims Returned'));
-     $subject='Claims Returned account request: '.str_replace(["\r","\n"],' ',(string)$institution['name']);
-     $body="A user has requested access to Claims Returned.\n\nName: {$name}\nEmail: {$email}\nInstitution: {$institution['name']}\n\nPlease contact the requester to follow up and create an account if appropriate.";
-     $headers=['From: '.$fromName.' <'.$from.'>','Reply-To: '.$email,'Content-Type: text/plain; charset=UTF-8'];
-     foreach($recipients as $recipient)@mail($recipient,$subject,$body,implode("\r\n",$headers));
+     $subject='WRLC Claims Tracker account request: '.str_replace(["\r","\n"],' ',(string)$institution['name']);
+     $createUrl=app_url().'/admin.php?'.http_build_query(['add'=>'manual','request_name'=>$name,'request_email'=>$email,'request_institution_id'=>(int)$institution['id']], '', '&', PHP_QUERY_RFC3986);
+     $body="A user has requested access to WRLC Claims Tracker.\n\nName: {$name}\nEmail: {$email}\nInstitution: {$institution['name']}\n\nCreate an account with these details:\n{$createUrl}\n\nReview the request and submit the form to send the requester an account verification email.";
+     $headers=['Reply-To: '.$email];
+     $sent=false;$adminFailures=0;
+     foreach($recipients as $recipient){$accepted=app_mail($recipient,$subject,$body,$headers);if($accepted)$sent=true;elseif(in_array($recipient,$adminRecipients,true))$adminFailures++;}
+     if(!$sent||$adminFailures>0){error_log('WRLC Claims Tracker account request email failed for institution '.$institutionId.': mail transport rejected one or more notifications; admin failures='.$adminFailures);$error='We could not send all request notifications. Please contact your library administrator directly.';}
+    }else{
+     error_log('WRLC Claims Tracker account request email has no active administrator recipient for institution '.$institutionId);
+     $error='No active administrator is available to receive your request. Please contact your library directly.';
     }
    }
-   $_SESSION['account_request_last_sent']=time();$success=true;
+   $_SESSION['account_request_last_sent']=time();if($error==='')$success=true;
   }
  }
 }
