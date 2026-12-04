@@ -56,6 +56,11 @@ footer {
   justify-content: space-between;
   margin: 0 0 24px;
 }
+.case-page-title { align-items: flex-start; }
+.case-heading { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; min-width: 0; }
+.case-heading h1,
+.case-heading > p { margin: 0; }
+.case-heading .patron-item-status-row { margin: 0; }
 .page-title h1,
 h1 {
   font-size: 29px;
@@ -759,6 +764,8 @@ main:has(.persistent-sections) > .patron-account {
 .case-patron-copy:focus-visible { outline: 2px solid #176d88; outline-offset: 2px; }
 .case-patron-details { min-width: 0; }
 .copy-share-status { margin-left: .5rem; font-size: .8rem; }
+.share-link-toast { position: fixed; right: 24px; bottom: 24px; z-index: 1000; padding: 12px 18px; border-radius: 8px; background: #173d4c; color: #fff; box-shadow: 0 4px 16px #102b382b; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity .16s ease, transform .16s ease; }
+.share-link-toast.visible { opacity: 1; transform: translateY(0); }
 .claims-queue th:nth-child(1) { width: 18%; }
 .claims-queue th:nth-child(2) { width: 8%; }
 .claims-queue th:nth-child(3) { width: 13%; }
@@ -1103,25 +1110,40 @@ header nav a.has-ui-icon {
 .patron-item-status-row {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
   margin: -10px 0 24px;
-  padding: 7px 12px;
-  border-radius: 999px;
+  padding: 0;
+  border-radius: 0;
   font-size: 13px;
   font-weight: 700;
 }
 .patron-item-status-row.checked-in {
-  background: #e3f5e9;
   color: #176b3b;
 }
 .patron-item-status-row.checked-out {
-  background: #fff2d2;
   color: #805400;
 }
+.patron-item-status-row.checked-out-other-patron { color: #805400; }
 .patron-item-status-row.missing {
-  background: #fde5e2;
   color: #a42318;
 }
+.patron-item-status-row.not-confirmed { color: #805400; }
+.card .patron-item-status-row { margin: 0; }
+.alma-status-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border-radius: 50%;
+  background: #84959a;
+}
+.alma-status-dot.checked-in { background: #16834b; }
+.alma-status-dot.checked-out { background: #bd7900; }
+.alma-status-dot.checked-out-other-patron { background: #bd7900; }
+.alma-status-dot.missing { background: #c53226; }
+.alma-status-dot.not-confirmed { background: #bd7900; }
 .patron-item-status-icon {
   display: inline-flex;
   width: 22px;
@@ -1142,6 +1164,7 @@ header nav a.has-ui-icon {
   background: #ffe4a3;
   color: #805400;
 }
+.patron-item-status-icon.checked-out-other-patron { background: #ffe4a3; color: #805400; }
 .patron-item-status-icon.missing {
   background: #f8c9c4;
   color: #a42318;

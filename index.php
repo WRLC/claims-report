@@ -29,5 +29,5 @@ foreach($cases as $c){$status=$c['stage']==='closed'?($c['resolution']==='comple
 if(!$cases)echo '<tr><td colspan="9" class="empty">'.($showClosed?'No closed cases.':'No active cases. Create one when a claim is received.').'</td></tr>';
 echo '</tbody></table></section>';
 echo '<script src="assets/claims-queue-sort.js?v=claims-queue-sort-20261118" defer></script>';
-echo '<script src="assets/share-link.js?v=permalink-20261204" defer></script>';
+echo '<script src="assets/share-link.js?v=permalink-toast-20261204" defer></script>';
 render_end();
