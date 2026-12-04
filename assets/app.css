@@ -683,6 +683,25 @@ main:has(.persistent-sections) > .patron-account {
   border-color: #91c3d1;
   color: #165b76;
 }
+.tutorial-index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 0 0 18px;
+}
+.tutorial-index a {
+  display: inline-flex;
+  padding: 8px 12px;
+  border: 1px solid #d5e0e5;
+  border-radius: 7px;
+  color: #28566b;
+  text-decoration: none;
+  font-weight: 650;
+}
+.tutorial-section { scroll-margin-top: 20px; }
+.tutorial-section h3 { margin: 24px 0 8px; }
+.tutorial-section li { margin: 0 0 10px; padding-left: 3px; }
+.tutorial-return { margin: 20px 0 0; }
 .resource-sharing-table td {
   vertical-align: top;
   min-width: 150px;
