@@ -4,6 +4,7 @@ require_once __DIR__.'/src/claims-worklist.php';
 require_once __DIR__.'/src/claim-next-action.php';
 require_once __DIR__.'/src/alma-search-hint.php';
 require_once __DIR__.'/src/claim-action-preview.php';
+require_once __DIR__.'/src/partner-handoff.php';
 require_once __DIR__.'/src/claim-duplicates.php';
 
 $queueReturn=claims_queue_return_path($_GET['return']??null);
@@ -39,17 +40,12 @@ if($partnerToken!==''||$shareToken!==''){
     else{$q=db()->prepare("SELECT c.*,i.name institution_name,i.slug institution_slug,u.display_name assignee_name,u.email assignee_email,ai.name assignee_institution FROM claims_cases c JOIN institutions i ON i.id=c.institution_id LEFT JOIN users u ON u.id=c.assigned_to LEFT JOIN institutions ai ON ai.id=u.institution_id WHERE c.partner_token_hash=? AND c.stage<>'closed' AND (c.partner_token_expires_at IS NULL OR c.partner_token_expires_at>UTC_TIMESTAMP()) LIMIT 1");$q->execute([hash('sha256',$partnerToken)]);}
     $c=$q->fetch();
     if(!$c){http_response_code(404);exit('Partner link is invalid or expired.');}
-    $events=db()->prepare('SELECT e.created_at,e.summary,u.display_name FROM case_events e LEFT JOIN users u ON u.id=e.actor_user_id WHERE e.case_id=? ORDER BY e.created_at DESC');$events->execute([(int)$c['id']]);$partnerHistory=$events->fetchAll();
     $currentStatus=str_starts_with((string)$c['stage'],'search_')?'Search '.substr((string)$c['stage'],7):(($c['resolution']??'')==='complete'?'Item found':(($c['resolution']??'')==='not_found'?'Item not found':ucfirst(str_replace('_',' ',(string)($c['stage']??'In progress')))));
     $statusUrl='case-live-item-status.php?'.($shareValid?'share='.rawurlencode($shareId.'.'.$shareSignature):'partner='.rawurlencode($partnerToken));$statusUrlJson=json_encode($statusUrl,JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_AMP|JSON_HEX_QUOT);
     render_start('Partner search');echo '<section class="card"><p class="eyebrow">Partner search · '.h($c['institution_name']).'</p><h1>'.h($c['item_title']).'</h1><p>'.h($c['item_author']??'').' · Barcode '.h($c['item_barcode']??'').'</p><p><strong>Case type:</strong> '.h(case_type_label((string)$c['loan_type'])).'</p><p>Current status: <span class="badge">'.h($currentStatus).'</span></p><p id="public-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p><p><strong>Last updated:</strong> '.h(case_date((string)($c['updated_at']??''))).'</p>';
     echo '<h2>Assigned case owner</h2>';
     if(!empty($c['assignee_name']))echo '<p>'.h($c['assignee_name']).'<br>'.(!empty($c['assignee_email'])?'<a href="mailto:'.h($c['assignee_email']).'">'.h($c['assignee_email']).'</a><br>':'').h(institution_label((string)($c['assignee_institution']??''))).'</p>';
     else echo '<p>No case owner is currently assigned.</p>';
-    echo '<details class="history"><summary>Activity history</summary><ul>';
-    foreach($partnerHistory as $entry)echo '<li><time>'.h(date('M j, Y g:i a',strtotime($entry['created_at']))).'</time><strong>'.h($entry['summary']).'</strong><span>'.h($entry['display_name']??'System').'</span></li>';
-    if(!$partnerHistory)echo '<li>No activity recorded.</li>';
-    echo '</ul></details>';
     echo '</section>';
     echo '<script>(()=>{const line=document.getElementById("public-alma-item-status");const url='.$statusUrlJson.';const render=(state,label)=>{const normalized=String(state||"unknown").replace(/_/g,"-");line.classList.remove("muted","checked-in","checked-out","checked-out-other-patron","missing","not-confirmed");line.replaceChildren();const dot=document.createElement("span");dot.className="alma-status-dot "+normalized;dot.setAttribute("aria-hidden","true");line.append(dot,document.createTextNode("Live Alma item check · "+label));if(["checked-in","checked-out","checked-out-other-patron","missing","not-confirmed"].includes(normalized))line.classList.add(normalized);else line.classList.add("muted");};fetch(url,{credentials:"omit",headers:{Accept:"application/json"}}).then(async response=>{const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||"Unable to check the item in Alma.");return result.data;}).then(status=>render(status.state,status.label||status.message||"Status unavailable")).catch(error=>render("unknown",error.message||"Unable to verify item status."));})();</script>';
 render_end();exit;
@@ -263,6 +259,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $openingText='Thank you for letting us know you’re having trouble locating this item. Your library has opened a Claims Returned search, and staff will search for it over the coming weeks. While the search is underway, please continue checking places where the item may be, such as your home or office. We’ll contact you when the search reaches its final outcome. We appreciate your patience.';$nr=alma_append_claim_note($case,patron_notice_text($case,$openingText));event($newId,'alma_note',$nr['ok']?'Added initial patron notification to Alma user notes':'Initial Alma note not updated',['ok'=>$nr['ok'],'skipped'=>$nr['skipped']??false,'error'=>$nr['error']??'']);notice_message($case,$openingText);
         if($partnerNotify&&$partnerEmail)notify_partner_update($case,'Partner library search requested: '.$title,'A Claims Returned search was opened for this item.','opened');
         flash('Case '.$public.' created.');redirect(claims_case_path($newId,$queueReturn));
+    }elseif(in_array($action,['partner_handoff_send','partner_handoff_revoke','partner_handoff_staff_result'],true)){
+        if(!$case||!partner_handoff_can_manage($case)){http_response_code(403);exit('Access denied.');}
+        [$ok,$message]=$action==='partner_handoff_staff_result'?partner_handoff_staff_result($case,$_POST):partner_handoff_staff($case,$action==='partner_handoff_revoke'?'revoke':'send',is_string($_POST['handoff_mailbox']??null)?$_POST['handoff_mailbox']:'');
+        flash($message,$ok?'success':'error');
+        redirect(claims_case_path($id,$queueReturn).'#partner-handoff');
     }elseif($action==='retry_case_receipt'){
         if(!$case||!case_receipt_can_manage($case)){http_response_code(403);exit('Access denied.');}
         [$ok,$message]=case_receipt_retry($case,(int)($_POST['receipt_id']??0));
@@ -320,7 +321,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $q=db()->prepare("UPDATE claims_cases SET search_{$n}_at=COALESCE(search_{$n}_at,UTC_TIMESTAMP()),search_{$n}_by=?,search_{$n}_result=?,search_{$n}_status=?,stage=?,resolution=?,resolution_note=?,closed_at=?,next_action_at=? WHERE id=? AND institution_id=?".(($quickSearch||$isFinal)?" AND stage=?":""));$args=[user()['id'],$note,$status,$nextStage,$resolution,$isFinal?$note:null,$closed,$next,$id,(int)$case['institution_id']];if($quickSearch||$isFinal)$args[]=$case['stage'];$q->execute($args);if(($quickSearch||$isFinal)&&$q->rowCount()!==1){if(db()->inTransaction())db()->rollBack();flash('The case has moved to a different step. Review the current action before saving.','error');redirect(claims_case_path($id,$queueReturn));}$editedDue=trim((string)($_POST['search_due_date']??''));if($editedDue!==''&&preg_match('/^\d{4}-\d{2}-\d{2}$/',$editedDue)){$dueUpdate=db()->prepare("UPDATE claims_cases SET search_{$n}_due_at=? WHERE id=? AND institution_id=?");$dueUpdate->execute([$editedDue,$id,(int)$case['institution_id']]);}
         }
         $case=case_by_id($id);
-        if($isFinal)db()->commit();
+        if($isFinal){partner_handoff_revoke($id);db()->commit();}
         event($id,$finalOnly?'resolution':'search_'.$n,($finalOnly?'Resolution recorded':('Search '.$n.' completed')).($status==='complete'?': item found':': item not found'),['note'=>$note,'previous_status'=>$oldStatus]);
         $caseUrl=app_url().'/case.php?id='.(int)$case['id'];$almaNote='WRLC Claims Returned Case - '.$case['public_id']."\nSearch Notes: ".($note!==''?$note:'(No search notes entered)')."\nStep: ".($finalOnly?'Final resolution':'Search '.$n)."\nCase URL: ".$caseUrl;$nr=alma_append_claim_note($case,$almaNote);event($id,'alma_note',$nr['ok']?'Updated Alma user note':'Alma note update not completed',['ok'=>$nr['ok'],'skipped'=>$nr['skipped']??false,'error'=>$nr['error']??'']);
         $partnerUpdate=($finalOnly?"Resolution update: ":"Search {$n} update: ").($status==='complete'?'item found':'item not found').".";
@@ -351,7 +352,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             }
             $q=$pdo->prepare("UPDATE claims_cases SET stage=?,resolution='',resolution_note=NULL,closed_at=NULL,next_action_at=?,partner_status=IF(partner_status='complete','in_progress',partner_status) WHERE id=? AND institution_id=? AND stage='closed'");
             $q->execute([$nextStage,$next,$id,(int)$current['institution_id']]);
-            return $q->rowCount()?['stage'=>$nextStage,'case'=>case_by_id($id)]:['unchanged'=>true];
+            if(!$q->rowCount())return ['unchanged'=>true];
+            partner_handoff_revoke($id);
+            return ['stage'=>$nextStage,'case'=>case_by_id($id)];
         });
         if(isset($reopened['open'])){
             $otherId=(int)$reopened['open']['id'];
@@ -391,6 +394,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $nextAction=$dueDate?:$case['next_action_at'];
         if($hasDue&&$dueNumber>=1&&$dueNumber<=4){$q=db()->prepare('UPDATE claims_cases SET assigned_to=?,next_action_at=?,loan_type=?,partner_name=?,partner_email=?,partner_notify_email=?,search_'.$dueNumber.'_due_at=? WHERE id=? AND institution_id=?');$q->execute([$assign?:null,$nextAction,$loanType,$partnerName,$partnerEmail?:null,$partnerNotify?1:0,$dueDate?:null,$id,(int)$case['institution_id']]);}
         else{$q=db()->prepare('UPDATE claims_cases SET assigned_to=?,next_action_at=?,loan_type=?,partner_name=?,partner_email=?,partner_notify_email=? WHERE id=? AND institution_id=?');$q->execute([$assign?:null,$case['next_action_at'],$loanType,$partnerName,$partnerEmail?:null,$partnerNotify?1:0,$id,(int)$case['institution_id']]);}
+        if($loanType!==$case['loan_type']||$partnerName!==($case['partner_name']??'')||$partnerEmail!==trim((string)($case['partner_email']??''))||$partnerNotify!==(bool)($case['partner_notify_email']??0))partner_handoff_revoke($id);
         $updatedCase=case_by_id($id);
         event($id,'case_updated','Case assignment, case type, partner details, or search due date updated',['loan_type'=>$loanType,'partner_notify_email'=>$partnerNotify,'search_due_number'=>$dueNumber]);
         if($assignmentChanged&&$assignedStaff){event($id,'assigned','Case assigned to '.$assignedStaff['display_name']);notify_case_assignee($updatedCase,$assignedStaff);}
@@ -503,6 +507,7 @@ if(!$case){
     if(can_edit()&&$case['stage']!=='closed'){echo '<link rel="stylesheet" href="assets/alma-search-hint.css?v=20261207">';echo render_alma_search_hint();}
     echo render_claim_next_action($case,$queueReturn,($_GET['saved']??'')==='search');
     echo render_case_receipts($case);
+    echo render_partner_handoff_staff($case,$queueReturn);
     if(can_view_patron_account($case))echo '<section class="card patron-account"><h2>Patron account</h2><details id="patron-account-details" data-case-id="'.$id.'" data-url="patron-account.php?id='.$id.'"><summary>View patron account summary</summary><p class="muted account-info-status">Patron details and notes will load from Alma when expanded.</p><div class="account-info-data"></div></details></section>';
     echo '<div class="detail-grid"><section class="card"><h2>Case progress</h2><ol class="steps">';
     for($n=1;$n<=$visibleSteps;$n++){$status=search_status($case,$n);$done=!empty($case['search_'.$n.'_at']);$titleClass=$done?($status==='not_found'?'search-not-found':($status==='complete'?'search-complete':'')):'';echo '<li class="'.($done?'done':'').'"><span class="step-edit">';if(can_edit())echo '<a class="button secondary edit-search" href="'.h(claims_case_path($id,$queueReturn,['edit_search'=>$n])).'">Edit</a>';echo '</span><strong class="'.$titleClass.'">Search '.$n.'</strong><span class="step-status">'.h(search_label($status)).'</span>';if($done)echo '<small>'.h($case['search_'.$n.'_result']??'').'</small>';echo '</li>';}

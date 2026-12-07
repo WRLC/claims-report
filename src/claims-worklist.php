@@ -2,7 +2,7 @@
 /** Shared query and navigation for the staff worklist. */
 
 function claims_queue_filters(array $query): array {
-    $views=['all','mine','due','partner','unassigned'];
+    $views=['all','mine','due','partner','partner-results','unassigned'];
     $status=($query['show']??'')==='closed'?'closed':'active';
     $view=is_string($query['view']??null)&&in_array($query['view'],$views,true)?$query['view']:'all';
     if($status==='closed') $view='all';
@@ -61,6 +61,8 @@ function claims_queue_where(array $filters,string $today): array {
         case 'due': $condition.=' AND '.claims_queue_due_condition();$params[]=$today;break;
         case 'partner':
             $condition.=" AND c.loan_type<>'local' AND NULLIF(TRIM(c.partner_name),'') IS NOT NULL AND c.partner_status IN ('requested','in_progress')";break;
+        case 'partner-results':
+            $condition.=" AND c.loan_type<>'local' AND c.partner_status IN ('complete','not_found')";break;
         case 'unassigned': $condition.=' AND c.assigned_to IS NULL';break;
     }
     return [$condition,$params];
@@ -94,6 +96,7 @@ function claims_queue_action(array $case,string $today): array {
     $stage=(string)($case['stage']??'');
     $due=substr((string)($case['next_action_at']??''),0,10);
     if($stage==='closed') return ['—','',''];
+    if(($case['loan_type']??'local')!=='local'&&($case['partner_status']??'')==='complete')return ['Partner found · Ready to verify','due-today',$due];
     $action=match($stage){
         'search_1'=>'Search 1','search_2'=>'Search 2','search_3'=>'Search 3','search_4'=>'Search 4',
         'resolution'=>'Final resolution', default=>'Review case',
