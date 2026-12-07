@@ -21,4 +21,6 @@ $one=partner_handoff_hash_code(1,'session-a','012345','test-secret');
 expect_handoff(!hash_equals($one,partner_handoff_hash_code(1,'session-b','012345','test-secret')),'Code is bound to requesting browser');
 expect_handoff(!hash_equals($one,partner_handoff_hash_code(2,'session-a','012345','test-secret')),'Code is bound to specific request');
 expect_handoff(partner_handoff_choices()===['in_progress'=>'Searching','complete'=>'Found','not_found'=>'Not found'],'Only the permitted external outcomes');
+[, $reviewed]=partner_handoff_request_message(['stage'=>'search_1','public_id'=>'CASE','item_title'=>'Fixture','search_1_result'=>'PRIVATE STAFF NOTE'],'[Fixture link]','Please check the oversize shelf.');
+expect_handoff(str_contains($reviewed,'Please check the oversize shelf.')&&!str_contains($reviewed,'PRIVATE STAFF NOTE'),'Only the expressly written partner note goes in the request');
 echo "Partner handoff unit checks passed.\n";

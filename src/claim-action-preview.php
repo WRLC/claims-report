@@ -89,14 +89,22 @@ function claim_render_preview(string $kind,array $plan,?array $case,string $retu
     render_end();exit;
 }
 
-function claim_render_search_request_preview(array $case,string $returnPath,array $mailboxes,array $plan): never {
-    $post=['action'=>'partner_handoff_send','handoff_step'=>(int)$plan['step']];
-    $token=claim_preview_issue($_SESSION,(int)user()['id'],(int)$case['id'],$case,$plan,$post,time());
+function claim_render_search_request_preview(array $case,string $returnPath,array $plan,?string $warning=null): never {
+    $step=(int)$plan['step'];
+    $token=claim_preview_issue($_SESSION,(int)user()['id'],(int)$case['id'],$case,$plan,[],time());
+    $back=claims_case_path((int)$case['id'],$returnPath,['search'=>$step]).case_search_anchor($step);
     render_start('Review search request');
-    echo '<section class="card"><p class="eyebrow">Search '.(int)$plan['step'].' handoff</p><h1>Review search request</h1><p>No email has been sent yet.</p>';
-    echo '<dl><dt><strong>To</strong></dt><dd>'.h(implode(', ',$mailboxes)).'</dd><dt><strong>Subject</strong></dt><dd>'.h($plan['subject']).'</dd></dl>';
-    echo '<h2>Email preview</h2><p>'.nl2br(h($plan['body'])).'</p>';
-    echo '<h2>What happens next</h2><p>Each address receives its own response link and must verify access to that email inbox with a code before submitting updates. Recipients can report Searching, Found, or Not found; responses appear on this case and in Search team results. Sending the request does not write to Alma, notify the patron, or close the case.</p>';
-    echo '<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="preview_token" value="'.h($token).'"><div class="actions"><button name="action" value="confirm_case_preview">Review and Submit Request</button><button class="secondary" name="action" value="cancel_case_preview">Cancel</button></div></form></section>';
+    echo '<section class="card claim-action-preview"><p class="eyebrow">Search '.$step.' handoff</p><h1>Review search request</h1><p>No changes have been saved or emails sent.</p>';
+    if($warning!==null)echo '<p class="flash error" role="alert">'.h($warning).'</p>';
+    echo '<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="handoff_step" value="'.$step.'"><input type="hidden" name="handoff_preview" value="'.h($token).'">';
+    echo '<h2>Search team contact</h2>'.partner_institution_field($plan['partner_name'],false,$case['loan_type']==='CLS');
+    echo '<label>Search team email<input type="text" name="partner_email" inputmode="email" maxlength="255" required value="'.h($plan['partner_email']).'"></label><p class="muted">Use work addresses separated by commas. Sending saves these contact details and enables search emails for this case.</p>';
+    echo '<label>Note for the partner (optional)<textarea name="partner_request_note" rows="3" maxlength="1000">'.h($plan['note']).'</textarea></label><p class="muted">This note goes in the email. Do not include patron information. Your staff search notes stay out of this request.</p>';
+    echo '<div class="actions"><button class="secondary" name="action" value="partner_handoff_refresh" formnovalidate>Update email preview</button></div>';
+    echo '<h2>Email preview</h2><dl><dt><strong>To</strong></dt><dd>'.h($plan['mailboxes']?implode(', ',$plan['mailboxes']):'Add a valid search team email above.').'</dd><dt><strong>Subject</strong></dt><dd>'.h($plan['subject']).'</dd></dl>';
+    echo '<p>'.nl2br(h($plan['body'])).'</p>';
+    echo '<h2>What happens next</h2><p>Each address gets a private response link. Recipients verify their mailbox before reporting Searching, Found, or Not found. The current search stays open and tracks their replies. Sending does not notify the patron, close the case, or write to Alma.</p>';
+    echo '<label class="checkbox-label"><input type="checkbox" name="confirm_partner_send" value="1" required> I reviewed the recipients and email and want to send this request.</label>';
+    echo '<div class="actions"><button name="action" value="partner_handoff_confirm">Send request</button><a class="button secondary" href="'.h($back).'">Cancel</a></div></form></section>';
     render_end();exit;
 }

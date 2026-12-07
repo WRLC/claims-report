@@ -63,7 +63,7 @@ function partner_handoff_revoke(int $caseId): void {
     $q->execute([$caseId]);
 }
 
-function partner_handoff_staff(array $case,string $action,string $mailbox,?string $reviewedPlan=null,int $step=0): array {
+function partner_handoff_staff(array $case,string $action,string $mailbox,?string $reviewedPlan=null,int $step=0,string $partnerNote=''): array {
     if(!partner_handoff_can_manage($case)||!partner_handoff_available())return [false,'Search handoff is not available for this case.'];
     $id=(int)$case['id'];$pdo=db();$issued=null;
     try{
@@ -82,7 +82,7 @@ function partner_handoff_staff(array $case,string $action,string $mailbox,?strin
             $pdo->rollBack();return [false,'Save a valid search team mailbox and enable search emails before sending the request.'];
         }
         if($reviewedPlan!==null){
-            [$subject,$body]=partner_handoff_request_message($fresh,'[Secure response link added when you send]');
+            [$subject,$body]=partner_handoff_request_message($fresh,'[Secure response link added when you send]',$partnerNote);
             if(!hash_equals($reviewedPlan,claim_preview_fingerprint(['mailbox'=>$mailbox,'subject'=>$subject,'body'=>$body]))){
                 $pdo->rollBack();return [false,'The item information changed. Review the search request again before sending.'];
             }
@@ -97,7 +97,7 @@ function partner_handoff_staff(array $case,string $action,string $mailbox,?strin
         $pdo->commit();
     }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
     $url=app_url().'/partner-handoff.php?t='.$token;
-    [$subject,$body]=partner_handoff_request_message($fresh,$url);
+    [$subject,$body]=partner_handoff_request_message($fresh,$url,$partnerNote);
     $reply=trim((string)($fresh['assignee_email']??''));
     $sent=app_mail($mailbox,$subject,$body,filter_var($reply,FILTER_VALIDATE_EMAIL)?['Reply-To: '.$reply]:[]);
     try{
@@ -272,7 +272,7 @@ function render_partner_handoff_staff(array $case,string $returnPath,string $set
     $statusTone=case_search_status_tone((string)$state['key']);
     if($notSent)$statusTone='not-sent';
     $html.='<div class="case-step-status'.($statusTone!==''?' status-'.$statusTone:'').'"><div><p class="eyebrow">'.h($title).'</p><p class="case-step-partner-library"><strong>Search library:</strong> '.h($searchLibrary).'</p><h4>'.h($state['label']).'</h4><p>'.h($state['closed']?'Case closed. Response links are no longer active.':$state['next']).'</p>';
-    if($open&&$ready&&$opts&&$notSent)$html.=$form.'<button name="action" value="partner_handoff_send">Review and Submit Request</button></form>';
+    if($open&&$ready&&$notSent)$html.=$form.'<button name="action" value="partner_handoff_send">Request Partner Library Search</button></form>';
     $html.='</div></div>';
     $latest=$state['latest_result'];
     if($latest){
@@ -295,10 +295,8 @@ function render_partner_handoff_staff(array $case,string $returnPath,string $set
         if($open)$html.='<p>Recipients can report <strong>Searching</strong>, <strong>Found</strong> or <strong>Not found</strong> without an account after verifying their mailbox. Each saved address gets its own link.</p>';
         $html.='</details>';
     }
-    if($open&&$ready&&$opts&&!$notSent){
-        $html.=$form.'<button name="action" value="partner_handoff_send">Review and Submit Request</button></form>';
-    }elseif($open&&$ready){
-        $html.='<p class="muted">Add a search team email and enable search emails under Request details before sending.</p>';
+    if($open&&$ready&&!$notSent){
+        $html.=$form.'<button name="action" value="partner_handoff_send">Review or resend request</button></form>';
     }
     if($open&&$ready){
         $html.='<details class="case-step-disclosure"><summary>Record a reply received by email or phone</summary>'.$form.'<label>Outcome<select required name="status"><option value="">Choose a result</option>';
@@ -319,18 +317,16 @@ function render_partner_handoff_staff(array $case,string $returnPath,string $set
     return $html.'</div>';
 }
 
-function partner_handoff_request_message(array $case,string $responseUrl=''): array {
+function partner_handoff_request_message(array $case,string $responseUrl='',string $partnerNote=''): array {
     $ref=(string)$case['public_id'];
     $title=trim(preg_replace('/[\r\n]+/',' ',(string)$case['item_title']));
     $barcode=trim((string)($case['item_barcode']??''));
     $callNumber=partner_handoff_item_call_number($case);
-    $searchStep=case_search_current($case);
-    $ownerNote=$searchStep?trim((string)($case["search_{$searchStep}_result"]??'')):'';
     $subject='Action requested: search for '.$title.' · '.$ref;
     $body="Hello partner search team,\n\n";
     $body.="You are receiving this request because this mailbox is listed as a partner search contact for the library handling this Claims Returned case. Please search your library for the exact item below, then let us know whether your team is searching, found it, or could not find it. If you find it, please add where it was located. If you cannot find it, a brief note about where you searched is helpful.\n\n";
     $body.="Item to search for\nTitle: {$title}\nBarcode: ".($barcode!==''?$barcode:'Not provided')."\nCall number: ".($callNumber!==''?$callNumber:'Not available from Alma')."\nCase reference: {$ref}\n\n";
-    if($ownerNote!=='')$body.="Note from the case owner\n{$ownerNote}\n\n";
+    if($partnerNote!=='')$body.="Note from the case owner\n{$partnerNote}\n\n";
     if($responseUrl!==''){
         $body.="How to send an update (no account needed)\n";
         $body.="1. Save this email. Use its link whenever you need to return to this case record:\n{$responseUrl}\n";
