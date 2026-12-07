@@ -84,14 +84,14 @@ function claim_render_preview(string $kind,array $plan,?array $case,string $retu
     render_end();exit;
 }
 
-function claim_render_search_request_preview(array $case,string $returnPath,string $mailbox,array $plan): never {
-    $post=['action'=>'partner_handoff_send','handoff_mailbox'=>$mailbox];
+function claim_render_search_request_preview(array $case,string $returnPath,array $mailboxes,array $plan): never {
+    $post=['action'=>'partner_handoff_send','handoff_send_all'=>'1'];
     $token=claim_preview_issue($_SESSION,(int)user()['id'],(int)$case['id'],$case,$plan,$post,time());
     render_start('Review search request');
     echo '<section class="card"><p class="eyebrow">Search handoff</p><h1>Review search request</h1><p>No email has been sent yet.</p>';
-    echo '<dl><dt><strong>To</strong></dt><dd>'.h($mailbox).'</dd><dt><strong>Subject</strong></dt><dd>'.h($plan['subject']).'</dd></dl>';
+    echo '<dl><dt><strong>To</strong></dt><dd>'.h(implode(', ',$mailboxes)).'</dd><dt><strong>Subject</strong></dt><dd>'.h($plan['subject']).'</dd></dl>';
     echo '<h2>Email preview</h2><p>'.nl2br(h($plan['body'])).'</p>';
-    echo '<h2>What happens next</h2><p>The recipient can report Searching, Found, or Not found after verifying their mailbox. Responses appear on this case and in Search team results. Sending the request does not write to Alma, notify the patron, or close the case.</p>';
+    echo '<h2>What happens next</h2><p>Each address receives its own response link and must verify access to that email inbox with a code before submitting updates. Recipients can report Searching, Found, or Not found; responses appear on this case and in Search team results. Sending the request does not write to Alma, notify the patron, or close the case.</p>';
     echo '<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="preview_token" value="'.h($token).'"><div class="actions"><button name="action" value="confirm_case_preview">Send search request</button><button class="secondary" name="action" value="cancel_case_preview">Cancel</button></div></form></section>';
     render_end();exit;
 }
