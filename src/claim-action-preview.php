@@ -28,6 +28,7 @@ function claim_preview_plan(string $kind,array $case,?array $assignee=null): arr
             $kind==='open'=>'The tracker will try to add one internal note about opening the case.',
             default=>'The tracker will try to add two internal notes: the search or resolution notes, and the closure outcome.',
         },
+        'search_request'=>in_array($kind,['open','reopen'],true)&&(int)($case['partner_notify_email']??0)===1&&trim((string)($case['partner_email']??''))!=='',
         'note_type'=>$notesEnabled&&$kind!=='reopen'?envv('ALMA_CLAIMS_NOTE_TYPE','OTHER'):'',
     ];
 }
@@ -75,9 +76,22 @@ function claim_render_preview(string $kind,array $plan,?array $case,string $retu
         echo '<div><dt><strong>'.h($role).'</strong></dt><dd>'.h($destination).'</dd></div>';
     }
     echo '</dl>';
+    if(!empty($plan['search_request']))echo '<h2>Search request</h2><p>Confirming will email the search team an action request for this item. They can report Searching, Found, or Not found using a case-specific link after verifying their mailbox. If the response form is unavailable, the email will ask them to reply.</p>';
     if(isset($plan['outcome']))echo '<h2>Case outcome</h2><p>'.h($plan['outcome']).'</p>';
     if(!empty($plan['partner_notes']))echo '<p>The partner email will include the search notes you entered.</p>';
     echo '<h2>What will change in Alma</h2><p>'.h($plan['alma']).'</p><p class="muted">The tracker will not check in the item or change charges.</p>';
     echo '<form method="post" action="'.h(claims_case_path($id,$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="preview_token" value="'.h($token).'">'.($warning!==null?'<label class="checkbox-label"><input type="checkbox" name="confirm_checkin_warning" value="1" required> I’ve reviewed the item status in Alma.</label>':'').'<div class="actions"><button name="action" value="confirm_case_preview">'.h($action).'</button><button class="secondary" name="action" value="cancel_case_preview" formnovalidate>'.($id?'Cancel':'Back to intake').'</button></div></form></section>';
+    render_end();exit;
+}
+
+function claim_render_search_request_preview(array $case,string $returnPath,string $mailbox,array $plan): never {
+    $post=['action'=>'partner_handoff_send','handoff_mailbox'=>$mailbox];
+    $token=claim_preview_issue($_SESSION,(int)user()['id'],(int)$case['id'],$case,$plan,$post,time());
+    render_start('Review search request');
+    echo '<section class="card"><p class="eyebrow">Search handoff</p><h1>Review search request</h1><p>No email has been sent yet.</p>';
+    echo '<dl><dt><strong>To</strong></dt><dd>'.h($mailbox).'</dd><dt><strong>Subject</strong></dt><dd>'.h($plan['subject']).'</dd></dl>';
+    echo '<h2>Email preview</h2><p>'.nl2br(h($plan['body'])).'</p>';
+    echo '<h2>What happens next</h2><p>The recipient can report Searching, Found, or Not found after verifying their mailbox. Responses appear on this case and in Search team results. Sending the request does not write to Alma, notify the patron, or close the case.</p>';
+    echo '<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="preview_token" value="'.h($token).'"><div class="actions"><button name="action" value="confirm_case_preview">Send search request</button><button class="secondary" name="action" value="cancel_case_preview">Cancel</button></div></form></section>';
     render_end();exit;
 }

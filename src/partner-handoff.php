@@ -45,7 +45,7 @@ function partner_handoff_revoke(int $caseId): void {
     $q->execute([$caseId]);
 }
 
-function partner_handoff_staff(array $case,string $action,string $mailbox): array {
+function partner_handoff_staff(array $case,string $action,string $mailbox,?string $reviewedPlan=null): array {
     if(!partner_handoff_can_manage($case)||!partner_handoff_available())return [false,'Search handoff is not available for this case.'];
     $id=(int)$case['id'];$pdo=db();$issued=null;
     try{
@@ -60,6 +60,12 @@ function partner_handoff_staff(array $case,string $action,string $mailbox): arra
         $mailbox=strtolower(trim($mailbox));
         if($fresh['stage']==='closed'||!in_array($mailbox,partner_handoff_mailboxes($fresh),true)){
             $pdo->rollBack();return [false,'Save a valid search team mailbox and enable search emails before sending the request.'];
+        }
+        if($reviewedPlan!==null){
+            [$subject,$body]=partner_handoff_request_message($fresh,'[Secure response link added when you send]');
+            if(!hash_equals($reviewedPlan,claim_preview_fingerprint(['mailbox'=>$mailbox,'subject'=>$subject,'body'=>$body]))){
+                $pdo->rollBack();return [false,'The item information changed. Review the search request again before sending.'];
+            }
         }
         $q=$pdo->prepare('SELECT COUNT(*) FROM claim_partner_handoffs WHERE case_id=? AND mailbox=? AND revoked_at IS NULL AND created_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 2 MINUTE)');
         $q->execute([$id,$mailbox]);
@@ -202,7 +208,7 @@ function partner_handoff_staff_result(array $case,array $post): array {
 
 function render_partner_handoff_staff(array $case,string $returnPath): string {
     if(!partner_handoff_can_manage($case))return '';
-    if(!partner_handoff_available())return '<section class="card" id="partner-handoff"><h2>Search handoff</h2><p>Verified response links are unavailable on this installation. Ask the site administrator to check the partner handoff migration and HTTPS configuration.</p></section>';
+    if(!partner_handoff_available())return '<section class="card" id="partner-handoff" aria-labelledby="partner-handoff-heading"><h2 id="partner-handoff-heading">Search handoff</h2><p>Verified response links are unavailable on this installation. Ask the site administrator to check the partner handoff migration and HTTPS configuration.</p></section>';
     $id=(int)$case['id'];
     $q=db()->prepare('SELECT mailbox, expires_at FROM claim_partner_handoffs WHERE case_id=? AND activated_at IS NOT NULL AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP() ORDER BY id DESC');
     $q->execute([$id]);$active=$q->fetchAll();
@@ -211,9 +217,15 @@ function render_partner_handoff_staff(array $case,string $returnPath): string {
     $details=$result?json_decode((string)$result['detail_json'],true):[];
     $opts=partner_handoff_mailboxes($case);
     $form='<form method="post" action="'.h(claims_case_path($id,$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'">';
-    $html='<section class="card" id="partner-handoff"><h2>Search handoff</h2>';
-    if($case['stage']!=='closed'&&$case['partner_status']==='complete')$html.='<p><strong>Ready to verify.</strong> The search team reported the item found. The case is still open.</p>';
-    elseif($case['partner_status']==='not_found')$html.='<p><strong>Search team reported not found.</strong> Review the result before recording the next case step.</p>';
+    $html='<section class="card" id="partner-handoff" aria-labelledby="partner-handoff-heading"><h2 id="partner-handoff-heading">'.($case['loan_type']==='local'?'Local search request':'Partner search request').'</h2>';
+    $html.='<p>Email a request to search for this exact item. Recipients can respond without an account after verifying their work mailbox. Their result appears here and in <a href="index.php?view=partner-results">Search team results</a>.</p>';
+    if($case['stage']==='closed')$html.='<p><strong>Request status: Closed.</strong> Response links are no longer active.</p>';
+    elseif($case['partner_status']==='complete')$html.='<p><strong>Request status: Found · Ready to verify.</strong> Verify the item and its Alma status. Then record the outcome in the case; it is still open.</p>';
+    elseif($case['partner_status']==='not_found')$html.='<p><strong>Request status: Not found.</strong> Review where the team looked, then continue the case’s remaining search steps.</p>';
+    elseif($case['partner_status']==='in_progress')$html.='<p><strong>Request status: Searching.</strong> The team acknowledged the request. Check back for their final result.</p>';
+    elseif($active)$html.='<p><strong>Request status: Awaiting response.</strong> The request was handed to the mail server. A result has not been recorded.</p>';
+    else $html.='<p><strong>Request status: No active link.</strong> Review and send a request below when you want the team to search.</p>';
+    if($case['stage']!=='closed')$html.='<details><summary>What responses to expect</summary><ul><li><strong>Searching:</strong> The team is checking their locations.</li><li><strong>Found:</strong> Verify the item and check-in in Alma before closing.</li><li><strong>Not found:</strong> Review their note, then decide the next search step.</li></ul></details>';
     if(is_array($details)&&$details&&isset(partner_handoff_choices()[$details['status']??''])){
         $html.='<p><strong>Latest search handoff result:</strong> '.h(partner_handoff_choices()[$details['status']]).' · '.h($details['mailbox']??'Recorded by staff').'</p>';
         if(trim((string)($details['note']??''))!=='')$html.='<p class="partner-handoff-note">'.nl2br(h($details['note'])).'</p>';
@@ -229,7 +241,7 @@ function render_partner_handoff_staff(array $case,string $returnPath): string {
     if($opts){
         $html.=$form.'<label>Search team mailbox<select name="handoff_mailbox" required>';
         foreach($opts as $addr)$html.='<option value="'.h($addr).'">'.h($addr).'</option>';
-        $html.='</select></label><p class="muted">The email asks the team to search for this item. They don’t need an account, but must verify this mailbox to report a result. Resending replaces that mailbox’s previous link.</p><button name="action" value="partner_handoff_send">Send search request</button></form>';
+        $html.='</select></label><p class="muted">The email asks the team to search for this item. They don’t need an account, but must verify this mailbox to report a result. Resending replaces that mailbox’s previous link.</p><button name="action" value="partner_handoff_send">Review search request</button></form>';
     }else $html.='<p>To send a request, save a search team mailbox and enable search emails under <a href="#case-search-settings">Assigned staff and search settings</a>. For a Local case, use your library’s circulation or search team mailbox.</p>';
     $html.='<details><summary>Record a result received by email or phone</summary>'.$form.'<label>Outcome<select required name="status"><option value="">Choose a result</option>';
     foreach(partner_handoff_choices() as $key=>$value)$html.='<option value="'.h($key).'">'.h($value).'</option>';

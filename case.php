@@ -159,7 +159,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $reviewedWarning=($_POST['confirm_checkin_warning']??'')==='1';
         $_POST=$entry['post'];
         if($action==='cancel_case_preview'){
-            if($id)redirect(claims_case_path($id,$queueReturn));
+            if($id)redirect(claims_case_path($id,$queueReturn).(($_POST['action']??'')==='partner_handoff_send'?'#partner-handoff':''));
             $restoreIntake=$selectedItem=true;
             $selectedInstitutionId=can_manage_all_submissions()?(int)($_POST['institution_id']??tenant_id()):tenant_id();
             if(in_array($_POST['loan_classification_status']??'', ['confirmed','unconfirmed'],true)){
@@ -262,7 +262,17 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         flash('Case '.$public.' created.'.$searchNotice);redirect(claims_case_path($newId,$queueReturn));
     }elseif(in_array($action,['partner_handoff_send','partner_handoff_revoke','partner_handoff_staff_result'],true)){
         if(!$case||!partner_handoff_can_manage($case)){http_response_code(403);exit('Access denied.');}
-        [$ok,$message]=$action==='partner_handoff_staff_result'?partner_handoff_staff_result($case,$_POST):partner_handoff_staff($case,$action==='partner_handoff_revoke'?'revoke':'send',is_string($_POST['handoff_mailbox']??null)?$_POST['handoff_mailbox']:'');
+        $mailbox=strtolower(trim(is_string($_POST['handoff_mailbox']??null)?$_POST['handoff_mailbox']:''));
+        if($action==='partner_handoff_send'){
+            if($case['stage']==='closed'||!partner_handoff_available()||!in_array($mailbox,partner_handoff_mailboxes($case),true)){
+                flash('Save a valid search team mailbox and enable search emails before sending the request.','error');
+                redirect(claims_case_path($id,$queueReturn).'#partner-handoff');
+            }
+            [$subject,$body]=partner_handoff_request_message($case,'[Secure response link added when you send]');
+            $plan=['mailbox'=>$mailbox,'subject'=>$subject,'body'=>$body];
+            if(!$casePreview||!hash_equals($casePreview['plan'],claim_preview_fingerprint($plan)))claim_render_search_request_preview($case,$queueReturn,$mailbox,$plan);
+        }
+        [$ok,$message]=$action==='partner_handoff_staff_result'?partner_handoff_staff_result($case,$_POST):partner_handoff_staff($case,$action==='partner_handoff_revoke'?'revoke':'send',$mailbox,$action==='partner_handoff_send'?$casePreview['plan']:null);
         flash($message,$ok?'success':'error');
         redirect(claims_case_path($id,$queueReturn).'#partner-handoff');
     }elseif($action==='retry_case_receipt'){
@@ -407,7 +417,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $dueDateChanged=$nextAction!==($case['next_action_at']??null);
         $searchNotice='';
         if($partnerNotify&&$partnerEmail&&$updatedCase['stage']!=='closed'&&($partnerEmailChanged||$loanType!==$case['loan_type']||!(bool)($case['partner_notify_email']??false))){
-            $searchNotice=partner_handoff_notify_request($updatedCase);
+            $searchNotice=' Search team settings saved. Review the request in Search handoff before sending.';
         }elseif($partnerNotify&&$partnerEmail){
             $details=[];
             if($assignmentChanged)$details[]='The staff contact for this Claims Returned case changed.';
