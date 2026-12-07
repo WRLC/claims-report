@@ -17,17 +17,19 @@ function case_receipt_kind_label(string $kind): string {
     return match ($kind) {
         'alma' => 'Alma note',
         'partner' => 'Partner email',
-        'assignee' => 'Assigned staff email',
+        'assignee' => 'Case owner email',
         'patron' => 'Patron email',
         default => 'Email',
     };
 }
 
 /** Refuse to replay stale mail after a new milestone, contact edit, reassignment, or a case reopen. */
-function case_receipt_context(array $case, string $kind): string {
+function case_receipt_context(array $case, string $kind, string $template = ''): string {
     $keys = match ($kind) {
         'alma' => ['institution_id','institution_slug','patron_primary_id'],
-        'partner' => ['institution_id','stage','resolution','closed_at','loan_type','partner_name','partner_email','partner_notify_email','assigned_to','next_action_at','updated_at'],
+        'partner' => $template === 'partner_case_closed'
+            ? ['institution_id','stage','resolution','closed_at','loan_type','partner_name','partner_email','assigned_to','next_action_at','updated_at']
+            : ['institution_id','stage','resolution','closed_at','loan_type','partner_name','partner_email','partner_notify_email','assigned_to','next_action_at','updated_at'],
         'assignee' => ['institution_id','assigned_to','stage','resolution','updated_at'],
         default => ['institution_id','patron_primary_id','patron_email','patron_notice_channel','stage','resolution','closed_at','updated_at'],
     };
@@ -38,7 +40,7 @@ function case_receipt_context(array $case, string $kind): string {
 function case_receipt_insert(array $case, string $kind, string $template, string $recipient, array $payload): int {
     $status = $kind !== 'alma' && !filter_var($recipient, FILTER_VALIDATE_EMAIL) ? 'skipped' : 'processing';
     $q = db()->prepare('INSERT INTO case_action_receipts (case_id,kind,template_key,recipient,context_hash,payload,status,attempt_count) VALUES (?,?,?,?,?,?,?,?)');
-    $q->execute([(int)$case['id'], $kind, $template, $recipient ?: null, case_receipt_context($case,$kind),
+    $q->execute([(int)$case['id'], $kind, $template, $recipient ?: null, case_receipt_context($case,$kind,$template),
         $status === 'processing' ? json_encode($payload, JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE) : null,
         $status, $status === 'processing' ? 1 : 0]);
     return (int)db()->lastInsertId();
@@ -77,12 +79,12 @@ function case_receipt_send_mail(string $recipient, string $subject, string $body
 
 function case_receipt_missing_recipient(array $case,string $template): void {
     if (!case_receipts_available()) return;
-    $kind = str_starts_with($template,'partner_') ? 'partner' : ($template === 'staff_assignment' ? 'assignee' : 'patron');
+    $kind = str_starts_with($template,'partner_') ? 'partner' : (str_starts_with($template,'assignee_') || $template === 'staff_assignment' ? 'assignee' : 'patron');
     case_receipt_insert($case,$kind,$template,'',[]);
 }
 
 function case_receipt_email(array $case, string $template, string $recipient, string $subject, string $body, bool $addLink = true): array {
-    $kind = str_starts_with($template,'partner_') ? 'partner' : ($template === 'staff_assignment' ? 'assignee' : 'patron');
+    $kind = str_starts_with($template,'partner_') ? 'partner' : (str_starts_with($template,'assignee_') || $template === 'staff_assignment' ? 'assignee' : 'patron');
     $dispatch = static function() use ($case,$recipient,$subject,$body,$addLink): array {
         return case_receipt_send_mail($recipient,$subject,case_receipt_email_body($case,$body,$addLink));
     };
@@ -109,10 +111,10 @@ function case_receipt_email_body(array $case, string $body, bool $addLink): stri
     return $body.($link!=='' ? "\n\nThis permalink is for tracking purposes. No account is needed to view the case:\n".$link : '');
 }
 
-function case_receipt_recipient_is_current(array $case, string $kind, string $recipient): bool {
+function case_receipt_recipient_is_current(array $case, string $kind, string $recipient, string $template = ''): bool {
     if ($kind === 'alma') return true;
     if (!filter_var($recipient,FILTER_VALIDATE_EMAIL)) return false;
-    if ($kind === 'partner') return (int)($case['partner_notify_email']??0)===1
+    if ($kind === 'partner') return ($template === 'partner_case_closed' || (int)($case['partner_notify_email']??0)===1)
         && in_array($recipient,email_addresses((string)($case['partner_email']??'')),true);
     if ($kind === 'assignee') {
         if (empty($case['assigned_to'])) return false;
@@ -124,8 +126,9 @@ function case_receipt_recipient_is_current(array $case, string $kind, string $re
 }
 
 function case_receipt_retry_is_current(array $case, array $receipt): bool {
-    return hash_equals((string)$receipt['context_hash'],case_receipt_context($case,(string)$receipt['kind']))
-        && case_receipt_recipient_is_current($case,(string)$receipt['kind'],(string)($receipt['recipient']??''));
+    $template=(string)$receipt['template_key'];
+    return hash_equals((string)$receipt['context_hash'],case_receipt_context($case,(string)$receipt['kind'],$template))
+        && case_receipt_recipient_is_current($case,(string)$receipt['kind'],(string)($receipt['recipient']??''),$template);
 }
 
 function case_receipt_retry(array $case, int $id): array {
