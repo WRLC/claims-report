@@ -1,63 +1,47 @@
 (() => {
   const table = document.querySelector("table.claims-queue");
   const body = table?.tBodies[0];
-  const headers = table?.tHead?.rows[0]?.cells;
-  if (!table || !body || !headers) return;
+  const headers = Array.from(table?.tHead?.rows[0]?.cells || []);
+  if (!body || !headers.length || !body.rows[0] || body.rows[0].cells.length !== headers.length) return;
 
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-  let sortedColumn = -1;
-  let direction = 1;
+  const value = (row, column) => row.cells[column].textContent.trim().replace(/\s+/g, " ");
+  let sortedColumn = headers.findIndex((header) => header.hasAttribute("aria-sort"));
+  let direction = headers[sortedColumn]?.getAttribute("aria-sort") === "descending" ? -1 : 1;
 
-  const sortBy = (column, initialDirection = 1) => {
-    direction = sortedColumn === column ? -direction : initialDirection;
+  const sortBy = (column) => {
+    direction = sortedColumn === column ? -direction : column === 8 ? -1 : 1;
     sortedColumn = column;
-    const rows = Array.from(body.rows).filter((row) => row.cells.length === headers.length);
-
+    const rows = Array.from(body.rows);
     rows.sort((left, right) => {
-      const a = left.cells[column].innerText.replace(/\s+/g, " ").trim();
-      const b = right.cells[column].innerText.replace(/\s+/g, " ").trim();
-      let comparison;
-
       if (column === 6) {
-        const aDate = Date.parse(a);
-        const bDate = Date.parse(b);
-        const aValid = Number.isFinite(aDate);
-        const bValid = Number.isFinite(bDate);
-        if (aValid !== bValid) return aValid ? -1 : 1;
-        comparison = aValid ? aDate - bDate : collator.compare(a, b);
-      } else if (column === 8) {
-        const aDate = Date.parse(left.cells[column].dataset.created || "");
-        const bDate = Date.parse(right.cells[column].dataset.created || "");
-        const aValid = Number.isFinite(aDate);
-        const bValid = Number.isFinite(bDate);
-        if (aValid !== bValid) return aValid ? -1 : 1;
-        comparison = aValid ? aDate - bDate : collator.compare(a, b);
-      } else {
-        comparison = collator.compare(a, b);
+        const a = left.cells[column].dataset;
+        const b = right.cells[column].dataset;
+        const aEmpty = a.queuePriority === "2";
+        const bEmpty = b.queuePriority === "2";
+        if (aEmpty !== bEmpty) return aEmpty ? 1 : -1;
+        return direction * (Number(a.queuePriority) - Number(b.queuePriority) || collator.compare(a.due, b.due));
       }
-
-      return comparison * direction;
+      if (column === 8) {
+        return direction * collator.compare(left.cells[column].dataset.updated, right.cells[column].dataset.updated);
+      }
+      return direction * collator.compare(value(left, column), value(right, column));
     });
-
     rows.forEach((row) => body.appendChild(row));
-    Array.from(headers).forEach((header, index) => {
-      header.setAttribute("aria-sort", index === column ? (direction === 1 ? "ascending" : "descending") : "none");
+    headers.forEach((header, index) => {
+      if (index === column) header.setAttribute("aria-sort", direction === 1 ? "ascending" : "descending");
+      else header.removeAttribute("aria-sort");
     });
   };
 
-  Array.from(headers).forEach((header, column) => {
-    header.setAttribute("role", "button");
-    header.setAttribute("tabindex", "0");
-    header.setAttribute("aria-sort", "none");
-    header.setAttribute("aria-label", `Sort by ${header.innerText.trim()}`);
-    header.addEventListener("click", () => sortBy(column));
-    header.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        sortBy(column);
-      }
-    });
+  headers.forEach((header, column) => {
+    const label = header.textContent.trim();
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "claims-sort-control";
+    toggle.textContent = label;
+    toggle.setAttribute("aria-label", "Sort by " + label);
+    toggle.addEventListener("click", () => sortBy(column));
+    header.replaceChildren(toggle);
   });
-
-  sortBy(8, -1);
 })();

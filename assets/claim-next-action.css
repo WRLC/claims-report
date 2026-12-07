@@ -1,0 +1,9 @@
+.claim-next-action { border-inline-start: 4px solid #1d5c91; }
+.claim-next-heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: .5rem 1rem; }
+.claim-next-heading h2, .claim-next-heading p { margin-block: 0 .25rem; }
+.claim-quick-search { display: grid; gap: .85rem; max-width: 42rem; margin-top: .75rem; }
+.claim-search-locations { min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(14rem,100%),1fr)); gap: .5rem 1rem; padding: .75rem; border: 1px solid currentColor; border-radius: .5rem; }
+.claim-search-locations legend { padding-inline: .25rem; font-weight: 600; }
+.claim-search-locations .checkbox-label { align-items: start; }
+.claim-quick-search textarea { resize: vertical; }
+.claim-post-save { margin-top: .9rem; }

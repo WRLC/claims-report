@@ -1,5 +1,6 @@
 <?php
 require __DIR__.'/src/bootstrap.php';
+require __DIR__.'/src/alma-search-hint.php';
 header('Content-Type: application/json; charset=UTF-8');
 header('Cache-Control: no-store, private');
 header('X-Content-Type-Options: nosniff');
@@ -18,7 +19,21 @@ if($shareToken!==''||$partnerToken!==''){
  if(!can_edit()){http_response_code(403);echo json_encode(['ok'=>false,'error'=>'Access denied.']);exit;}
 }
 
-$status=alma_item_checkin_status($case);
+$barcode=trim((string)($case['item_barcode']??''));
+$lookup=$barcode!==''?alma_lookup_item((string)$case['institution_slug'],$barcode):null;
+$status=alma_item_checkin_status($case,$lookup);
+if(!$publicLink){
+ $ownerSlug=(string)($lookup['data']['_alma_member']??'');$owner='';
+ if($ownerSlug!==''){
+  if($ownerSlug===(string)$case['institution_slug'])$owner=institution_label((string)$case['institution_name']);
+  else{
+   $ownerQuery=db()->prepare('SELECT name FROM institutions WHERE LOWER(TRIM(slug))=LOWER(TRIM(?)) OR LOWER(TRIM(alma_code))=LOWER(TRIM(?)) LIMIT 1');
+   $ownerQuery->execute([$ownerSlug,$ownerSlug]);$ownerValue=$ownerQuery->fetchColumn();
+   if($ownerValue!==false)$owner=institution_label((string)$ownerValue);
+  }
+ }
+ $status['search_hint']=alma_search_hint($lookup??[],$owner,$barcode!==''?gmdate(DATE_ATOM):'',$barcode);
+}
 if(($status['state']??'')==='checked_out_other_patron'){
  if($publicLink){unset($status['other_patron_id'],$status['other_patron_member']);}
  else{
