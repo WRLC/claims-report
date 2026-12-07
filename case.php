@@ -236,10 +236,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $patronId=trim((string)($_POST['patron_primary_id']??''));$patronName=trim((string)($_POST['patron_name']??''));$title=trim((string)($_POST['item_title']??''));$loan=(string)($_POST['loan_type']??'local');$channel=isset($_POST['patron_notice_email'])?'email':'none';$partnerName=trim((string)($_POST['partner_name']??''));$partnerEmail=trim((string)($_POST['partner_email']??''));$partnerNotify=isset($_POST['partner_notify_email']);
         if(!$patronId||!$patronName||!$title||!in_array($loan,['local','CLS','P2P','ILL'],true)||!valid_email_list($partnerEmail)||($partnerNotify&&$partnerEmail==='')){flash('Enter the patron ID, name, item title, and valid workflow options. Enter valid partner email addresses separated by commas; at least one is required when partner notifications are enabled.','error');redirect('case.php');}
         if($loan==='CLS'&&!valid_cls_partner_library($partnerName)){flash('Choose a partner library institution for CLS cases.','error');redirect('case.php');}
-        $trackerSettings=isset($_POST['tracker_settings']);
-        $trackerStep=(int)($_POST['tracker_settings']??0);
-        if($trackerSettings&&(!partner_handoff_can_manage($case)||!$trackerStep||$trackerStep!==case_search_request_step($case)||$case['stage']==='closed')){http_response_code(403);exit('Access denied.');}
-        $assign=$trackerSettings?(int)($case['assigned_to']??0):(int)($_POST['assigned_to']??0);$assignedStaff=null;
+        $assign=(int)($_POST['assigned_to']??0);$assignedStaff=null;
         if($assign){$assigneeQuery=db()->prepare('SELECT u.id,u.email,u.display_name,i.name institution_name FROM users u JOIN institutions i ON i.id=u.institution_id WHERE u.id=? AND u.active=1 AND i.active=1');$assigneeQuery->execute([$assign]);$assignedStaff=$assigneeQuery->fetch()?:null;if(!$assignedStaff){flash('Choose an active staff account.','error');redirect('case.php');}}
         $barcode=trim((string)($_POST['item_barcode']??''));
         $formToken=is_string($_POST['_claim_intake_form']??null)?$_POST['_claim_intake_form']:'';
@@ -353,6 +350,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $return=claims_case_path($id,$queueReturn).'#search-steps';
         if(!$expected||$expected!==$n||!in_array($status,['not_found','complete','partner_requested'],true)||($finalOnly&&$status==='partner_requested')||mb_strlen($note)>8000){
             flash('Choose a valid outcome for the current search step.','error');redirect($return);
+        }
+        if(!$finalOnly&&$note===''&&search_status($case,$n)==='partner_requested'){
+            $note=(string)($case["search_{$n}_result"]??'');
         }
         $note=claims_search_note($note,$_POST['search_locations']??[]);
         $scope=case_search_request_step($case);
@@ -473,6 +473,55 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if(!$case||!can_manage_all_submissions()){http_response_code(403);exit('Access denied.');}
         if((string)($_POST['confirm_delete']??'')!=='DELETE'){flash('Type DELETE to confirm case removal.','error');redirect('case.php?id='.$id);}
         $q=db()->prepare('DELETE FROM claims_cases WHERE id=?');$q->execute([$id]);flash('Case '.$case['public_id'].' was deleted.');redirect('index.php');
+    }elseif($action==='update'&&array_key_exists('tracker_settings',$_POST)){
+        if(!$case||!partner_handoff_can_manage($case)){http_response_code(403);exit('Access denied.');}
+        $step=(int)($_POST['tracker_settings']??0);
+        $pdo=db();
+        $pdo->beginTransaction();
+        try {
+            $fresh=partner_handoff_locked_case($pdo,$id);
+            if(!$fresh||!partner_handoff_can_manage($fresh)){
+                $pdo->rollBack();http_response_code(403);exit('Access denied.');
+            }
+            if($step<1||$step>4||$step!==case_search_request_step($fresh)||$fresh['stage']==='closed'){
+                $pdo->rollBack();
+                flash('The search step changed. Open the current tracker before updating its contact.','error');
+                redirect(claims_case_path($id,$queueReturn).'#search-steps');
+            }
+            $back=claims_case_path($id,$queueReturn,['search'=>$step]).case_search_anchor($step);
+            $loanType=(string)($_POST['loan_type']??$fresh['loan_type']);
+            $partnerName=trim((string)($_POST['partner_name']??$fresh['partner_name']??''));
+            $partnerEmail=trim((string)($_POST['partner_email']??$fresh['partner_email']??''));
+            $partnerNotify=array_key_exists('partner_notify_email_present',$_POST)?isset($_POST['partner_notify_email']):(bool)$fresh['partner_notify_email'];
+            if($loanType==='local'&&$fresh['loan_type']!=='local'&&$partnerEmail===trim((string)($fresh['partner_email']??''))){
+                $partnerName='';$partnerEmail='';$partnerNotify=false;
+            }
+            $problem=match(true){
+                !in_array($loanType,['local','CLS','P2P','ILL'],true)=>'Choose a valid case type.',
+                $loanType==='CLS'&&!valid_cls_partner_library($partnerName)=>'Choose a partner library institution for CLS cases.',
+                !valid_email_list($partnerEmail)=>'Enter valid search team email addresses separated by commas.',
+                $partnerNotify&&$partnerEmail===''=>'Enter a search team email address or turn off search team notifications.',
+                default=>'',
+            };
+            if($problem!==''){
+                $pdo->rollBack();flash($problem,'error');redirect($back);
+            }
+            $changed=$loanType!==$fresh['loan_type']||$partnerName!==($fresh['partner_name']??'')||
+                $partnerEmail!==trim((string)($fresh['partner_email']??''))||$partnerNotify!==(bool)$fresh['partner_notify_email'];
+            if($changed){
+                // Contact settings never write the assignee, stage, or due dates.
+                $q=$pdo->prepare('UPDATE claims_cases SET loan_type=?,partner_name=?,partner_email=?,partner_notify_email=? WHERE id=? AND institution_id=?');
+                $q->execute([$loanType,$partnerName,$partnerEmail?:null,$partnerNotify?1:0,$id,(int)$fresh['institution_id']]);
+                partner_handoff_revoke($id);
+                event($id,'case_updated','Search team contact settings updated.',['search_step'=>$step,'loan_type'=>$loanType,'partner_notify_email'=>$partnerNotify]);
+            }
+            $pdo->commit();
+            flash($changed?'Search team settings saved. No email was sent.':'Search team settings are unchanged. No email was sent.');
+            redirect($back);
+        }catch(Throwable $e){
+            if($pdo->inTransaction())$pdo->rollBack();
+            throw $e;
+        }
     }elseif($action==='update'){
         if(!$case||!can_edit()){http_response_code(403);exit('Access denied.');}
         $assign=(int)($_POST['assigned_to']??0);
@@ -505,7 +554,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $searchNotice='';
         if($partnerNotify&&$partnerEmail&&$updatedCase['stage']!=='closed'&&($partnerEmailChanged||$loanType!==$case['loan_type']||!(bool)($case['partner_notify_email']??false))){
             $searchNotice=' Search team settings saved. Review the request in Search handoff before sending.';
-        }elseif(!$trackerSettings&&$partnerNotify&&$partnerEmail){
+        }elseif($partnerNotify&&$partnerEmail){
             $details=[];
             if($assignmentChanged)$details[]='The staff contact for this Claims Returned case changed.';
             if($partnerEmailChanged)$details[]='The partner email recipient list was changed. This message confirms the saved search request.';
@@ -514,7 +563,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if(!$details)$details[]='Assignment details were saved.';
             notify_partner_update($updatedCase,'Claims Returned case update: '.$updatedCase['item_title'],implode("\n",$details));
         }
-        flash('Case updated.'.$searchNotice);redirect(claims_case_path($id,$queueReturn,$trackerSettings?['search'=>$trackerStep]:[]).($trackerSettings?case_search_anchor($trackerStep):''));
+        flash('Case updated.'.$searchNotice);redirect(claims_case_path($id,$queueReturn));
     }elseif($action==='update_contact'){
         if(!$case||!can_edit()){http_response_code(403);exit('Access denied.');}
         $email=trim((string)($_POST['patron_email']??''));$channel=isset($_POST['patron_notice_email'])?'email':'none';

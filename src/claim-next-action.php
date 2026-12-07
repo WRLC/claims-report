@@ -34,7 +34,9 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved, 
     if($stage==='closed'){
         $resolution=match((string)($case['resolution']??'')){'complete'=>'Item found','not_found'=>'Item not found',default=>'Case closed'};
         $closedAt=trim((string)($case['closed_at']??''));$closedTime=$closedAt!==''&&strtotime($closedAt)?date('M j, Y g:i a',strtotime($closedAt)):'Date unavailable';
-        $html.='<div class="closed-case-meta"><p><strong>Final resolution:</strong> '.h($resolution).'</p><p><strong>Closed:</strong> '.h($closedTime).'</p></div>';
+        $resolutionNote=trim((string)($case['resolution_note']??''));
+        $html.='<div class="closed-case-meta"><p><strong>Final resolution:</strong> '.h($resolution).'</p><p><strong>Closed:</strong> '.h($closedTime).'</p>'
+            .($resolutionNote!==''?'<div class="closed-resolution-note"><strong>Resolution notes</strong><p class="case-step-note">'.h($resolutionNote).'</p></div>':'').'</div>';
     }
     if($date&&$stage!=='closed')$html.='<p class="muted">Due '.h(date('M j, Y',strtotime($date))).'</p>';
     if(partner_handoff_can_manage($case)&&($search||$isResolution)){
@@ -44,7 +46,8 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved, 
             foreach(claims_search_locations() as $value=>$name)$html.='<label class="checkbox-label"><input type="checkbox" name="search_locations[]" value="'.h($value).'"> '.h($name).'</label>';
             $html.='</fieldset>';
         }
-        $html.='<label>'.($isResolution?'Resolution notes':'Search notes').' (optional)<textarea name="search_note" rows="2"></textarea></label><div class="actions"><button>'.($isResolution?'Save resolution':'Save Search '.$search).'</button></div></form>';
+        $note=$isResolution?(string)($case['resolution_note']??''):(string)($case["search_{$search}_result"]??'');
+        $html.='<label>'.($isResolution?'Resolution notes':'Search notes').' (optional)<textarea name="search_note" rows="2" maxlength="8000">'.h($note).'</textarea></label><div class="actions"><button>'.($isResolution?'Save resolution':'Save Search '.$search).'</button></div></form>';
     }
     $reopenForm='';
     if($stage==='closed'&&partner_handoff_can_manage($case))$reopenForm='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><button class="reopen-case-button" name="action" value="reopen">Reopen case</button></form>';
