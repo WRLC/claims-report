@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/src/bootstrap.php';
+require_once __DIR__.'/src/alma-search-hint.php';
 require __DIR__.'/src/partner-handoff.php';
 
 header('Cache-Control: private, no-store, max-age=0');
@@ -13,7 +14,7 @@ $link=partner_handoff_find($token);
 $case=null;
 if($link){
     // Select only the external view and the records needed to verify the configured recipient.
-    $q=db()->prepare("SELECT c.id,c.public_id,c.item_title,c.item_barcode,c.loan_type,c.stage,c.partner_status,c.partner_name,c.partner_email,c.partner_notify_email,i.name institution_name,COALESCE(u.display_name,creator.display_name) assignee_name,COALESCE(u.email,creator.email) assignee_email FROM claims_cases c JOIN institutions i ON i.id=c.institution_id LEFT JOIN users u ON u.id=c.assigned_to AND u.active=1 LEFT JOIN users creator ON creator.id=c.created_by AND creator.active=1 WHERE c.id=?");
+    $q=db()->prepare("SELECT c.id,c.public_id,c.item_title,c.item_barcode,c.loan_type,c.stage,c.resolution,c.partner_status,c.partner_name,c.partner_email,c.partner_notify_email,c.updated_at,i.name institution_name,COALESCE(u.display_name,creator.display_name) assignee_name,COALESCE(u.email,creator.email) assignee_email FROM claims_cases c JOIN institutions i ON i.id=c.institution_id LEFT JOIN users u ON u.id=c.assigned_to AND u.active=1 LEFT JOIN users creator ON creator.id=c.created_by AND creator.active=1 WHERE c.id=?");
     $q->execute([(int)$link['case_id']]);
     $case=$q->fetch()?:null;
 }
@@ -36,20 +37,46 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 }
 $verified=(int)($_SESSION['partner_handoff_verified'][$link['token_hash']]??0)>time();
 $final=in_array($case['partner_status'],['complete','not_found'],true);
+$caseStatus=match((string)$case['stage']){
+    'closed'=>($case['resolution']==='complete'?'Item found':($case['resolution']==='not_found'?'Item not found':'Closed')),
+    'resolution'=>'Final resolution',
+    default=>preg_match('/^search_([1-4])$/',(string)$case['stage'],$step)?'Search '.$step[1].' in progress':ucfirst(str_replace('_',' ',(string)$case['stage'])),
+};
+$waitingMessage=match((string)$case['partner_status']){
+    'requested'=>'The case owner is waiting for a response from the partner search team.',
+    'in_progress'=>'The case owner is waiting for the partner search team’s final result.',
+    'complete'=>'A partner result has been received and is waiting for the case owner to verify.',
+    'not_found'=>'A partner search result has been received and is waiting for the case owner to review.',
+    default=>'No partner response is currently pending.',
+};
+$waitingTone=match((string)$case['partner_status']){'requested','in_progress'=>'waiting','complete','not_found'=>'received',default=>'idle'};
+if($case['stage']==='closed'){$waitingMessage='This case is closed. Response links are no longer active.';$waitingTone='closed';}
+$replyDueAt=partner_handoff_reply_due_at((int)$case['id'],(string)$case['partner_status']);
+$publicCorrespondence=[];
+$q=db()->prepare("SELECT event_type,summary,detail_json,created_at FROM case_events WHERE case_id=? AND event_type IN ('partner_handoff_sent','partner_handoff_result','partner_handoff_delivery') ORDER BY id ASC");$q->execute([(int)$case['id']]);
+foreach($q->fetchAll() as $entry){$details=json_decode((string)($entry['detail_json']??''),true);$details=is_array($details)?$details:[];$summary=$entry['event_type']==='partner_handoff_sent'?'Search request sent':($entry['event_type']==='partner_handoff_result'?'Partner search team reported '.(partner_handoff_choices()[(string)($details['status']??'')]??'an update'):(string)$entry['summary']);$publicCorrespondence[]=['time'=>(string)$entry['created_at'],'summary'=>$summary,'note'=>trim((string)($details['note']??''))];}
+$q=db()->prepare("SELECT template_key,status,created_at FROM notification_log WHERE case_id=? AND channel='email' AND template_key LIKE 'partner_%' ORDER BY id ASC");$q->execute([(int)$case['id']]);
+foreach($q->fetchAll() as $entry){$summary=match((string)$entry['template_key']){'partner_case_closed'=>'Case closure thank-you email','partner_search_by_reply'=>'Search request email','partner_update'=>'Partner case update email',default=>'Partner email'};$publicCorrespondence[]=['time'=>(string)$entry['created_at'],'summary'=>$summary.($entry['status']==='sent'?' sent':' was not sent'),'note'=>''];}
+usort($publicCorrespondence,static fn(array $a,array $b):int=>strcmp($a['time'],$b['time']));
+$itemCallNumber=partner_handoff_item_call_number($case);
 $form='<form method="post" action="'.h($path).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'">';
-echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Report search result · WRLC Claims Tracker</title><link rel="stylesheet" href="assets/app.css"></head><body><header><div class="brand">WRLC Claims Tracker</div></header><main><section class="card">';
-echo '<p class="eyebrow">Search request · '.h($case['public_id']).'</p><h1>'.h($case['item_title']).'</h1><p><strong>Item barcode:</strong> '.h($case['item_barcode']?:'Not provided').'</p><p>Please check your library for this item and report the result to the owning library.</p>';
+echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Report search result · WRLC Claims Tracker</title><link rel="stylesheet" href="assets/app.css"></head><body><header><div class="brand">WRLC Claims Tracker</div></header><main><section class="card public-handoff-page">';
+echo '<p class="eyebrow">Search request · '.h($case['public_id']).'</p><h1>'.h($case['item_title']).'</h1><p><strong>Item barcode:</strong> '.h($case['item_barcode']?:'Not provided').'</p><p><strong>Call number:</strong> '.h($itemCallNumber!==''?$itemCallNumber:'Not available from Alma').'</p><p>Please check your library for this item and report the result to the owning library.</p>';
 echo '<p><strong>Requested by:</strong> '.h(institution_label($case['institution_name'])).($case['assignee_name']?' · '.h($case['assignee_name']):'').'</p>';
 if(filter_var($case['assignee_email']??'',FILTER_VALIDATE_EMAIL))echo '<p><a href="'.h('mailto:'.$case['assignee_email']).'">Contact the case owner</a></p>';
+echo '<section class="public-case-status"><p><strong>Current status:</strong> <span class="badge">'.h($caseStatus).'</span></p><p class="public-waiting-status public-status-'.h($waitingTone).'">'.h($waitingMessage).'</p>';if($replyDueAt!==null)echo '<p class="public-reply-due"><strong>Partner reply due by:</strong> '.h(date('M j, Y g:i a',$replyDueAt)).'</p>';echo '<p class="muted">Last updated: '.h(date('M j, Y g:i a',strtotime((string)$case['updated_at']))).'</p></section>';
 if($flash)echo '<p class="flash'.($flash[0]?'':' error').'" role="status">'.h($flash[1]).'</p>';
-if($final)echo '<p><strong>Result recorded:</strong> '.h(partner_handoff_choices()[$case['partner_status']]).'. Contact the case owner if it needs correcting.</p>';
-elseif($verified){
+if($final)echo '<p class="flash"><strong>Latest reported result:</strong> '.h(partner_handoff_choices()[$case['partner_status']]).'. You can send another update while the case remains open.</p>';
+if($verified){
     echo '<h2>Report your search</h2>'.$form.'<label>Result<select name="status" required><option value="">Choose a result</option>';
-    foreach(partner_handoff_choices() as $key=>$value)if($case['partner_status']!==$key)echo '<option value="'.h($key).'">'.h($value).'</option>';
-    echo '</select></label><label>Optional note to the owning library<textarea name="note" maxlength="1000" rows="3" placeholder="Where you checked or where the item is"></textarea></label><p class="muted">Do not include patron names, contact details, or account information.</p><button name="action" value="submit">Send update</button></form>';
+    foreach(partner_handoff_choices() as $key=>$value)echo '<option value="'.h($key).'">'.h($value).'</option>';
+    echo '</select></label><label>Optional note to the owning library<textarea name="note" maxlength="1000" rows="3" placeholder="Where you checked or where the item is"></textarea></label><p class="muted">You can submit more than one update and add a note each time. Do not include patron names, contact details, or account information.</p><button name="action" value="submit">Send update</button></form>';
 }else{
     echo '<h2>Report search progress or result</h2><p>No account is required. Verify your work mailbox first. A code will go to '.h(partner_handoff_mailbox_label($link['mailbox'])).'. Open the email and enter the code here.</p>';
     echo $form.'<button name="action" value="code">Email a verification code</button></form>';
     echo $form.'<label>Verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label><button class="secondary" name="action" value="verify">Verify code</button></form>';
 }
-echo '</section></main></body></html>';
+echo '<details class="public-correspondence"><summary>Correspondence history ('.count($publicCorrespondence).')</summary>';
+if(!$publicCorrespondence)echo '<p class="muted">No partner correspondence has been recorded.</p>';
+else{echo '<ol>';foreach($publicCorrespondence as $entry){echo '<li><time>'.h(date('M j, Y g:i a',strtotime($entry['time']))).'</time><strong>'.h($entry['summary']).'</strong>';if($entry['note']!=='')echo '<p>'.nl2br(h($entry['note'])).'</p>';echo '</li>';}echo '</ol>';}
+echo '</details></section></main></body></html>';
