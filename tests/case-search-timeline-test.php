@@ -12,7 +12,7 @@ expect_timeline(case_search_current($start)===1&&!case_search_handoff_state($sta
 $in=['stage'=>'search_2','search_1_at'=>'2026-12-01','search_2_status'=>'partner_requested','partner_status'=>'not_required'];
 $edited=$in+['search_2_at'=>'2026-12-07'];
 expect_timeline(case_search_step_status($in,1)==='not_found','Preserve old recorded search status');
-expect_timeline(case_search_handoff_state($edited,2,[])['label']==='Request not sent','Draft is not a request sent');
+expect_timeline(case_search_handoff_state($edited,2,[])['label']==='Request not yet sent','Draft is not a request sent');
 $sent=test_timeline_event(12,'partner_handoff_sent',['search_step'=>2,'handoff_id'=>7]);
 $reply=test_timeline_event(13,'partner_handoff_result',['search_step'=>2,'status'=>'in_progress','note'=>'Checked returns']);
 $state=case_search_handoff_state($edited,2,[$reply,$sent]);
@@ -28,9 +28,15 @@ expect_timeline(case_search_handoff_state($edited,2,[$retry,$found,$reply,$sent]
 $miss=test_timeline_event(16,'partner_handoff_result',['search_step'=>2,'status'=>'not_found']);
 expect_timeline(case_search_outcome_allowed(case_search_handoff_state($edited,2,[$miss,$retry,$found,$reply,$sent]),'not_found'),'Final Not found allows next search');
 $reopen=test_timeline_event(17,'reopened');
-expect_timeline(case_search_handoff_state($edited,2,[$reopen,$miss,$retry,$found,$reply,$sent])['label']==='Request not sent','Reopen does not revive an older response as current');
+expect_timeline(case_search_handoff_state($edited,2,[$reopen,$miss,$retry,$found,$reply,$sent])['label']==='Request not yet sent','Reopen does not revive an older response as current');
 $legacy=array_replace($in,['stage'=>'search_3','partner_status'=>'requested']);
 expect_timeline(case_search_request_step($legacy)===2,'Legacy waiting request stays on its original search');
 $legacy['partner_status']='not_required';
 expect_timeline(case_search_request_step($legacy)===3,'A settled legacy request does not block the next step');
 echo "Search timeline tests passed.\n";
+
+$a=test_timeline_event(14,'partner_handoff_sent',['search_step'=>2,'mailbox'=>'ACTUAL@example.invalid']);
+$b=test_timeline_event(13,'partner_handoff_sent',['search_step'=>1,'mailbox'=>'other@example.invalid']);
+expect_timeline(case_search_withdrawal_mailboxes($edited,2,[])===[],'An unsent draft does not email anyone');
+expect_timeline(case_search_withdrawal_mailboxes($edited,2,[$a,$b])===['actual@example.invalid'],'Withdrawals go only to mailboxes sent this step');
+expect_timeline(case_search_withdrawal_mailboxes($edited,2,[test_timeline_event(15,'reopened'),$a])===[],'Old lifecycle recipients are not contacted');

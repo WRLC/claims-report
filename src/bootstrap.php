@@ -433,11 +433,10 @@ function notify_partner_update(array $case,string $subject,string $message,strin
  $body=partner_notification_body($case,$message,null,$caseEvent,$staff);
  return notify_case($case,'partner_update',$subject,$body,(string)$case['partner_email']);
 }
-function notify_partner_request_withdrawn(array $case,string $message): array {
- if(trim((string)($case['partner_email']??''))==='')return [];
+function notify_partner_request_withdrawn(array $case,string $message,array $mailboxes): array {
  $staff=null;if(!empty($case['assigned_to'])){$q=db()->prepare('SELECT u.display_name,u.email,i.name institution_name FROM users u JOIN institutions i ON i.id=u.institution_id WHERE u.id=?');$q->execute([(int)$case['assigned_to']]);$staff=$q->fetch()?:null;}
  $body=partner_notification_body($case,$message,null,'updated',$staff);
- return notify_case($case,'partner_request_withdrawn','Partner search request withdrawn: '.(string)($case['item_title']??'Case'),$body,(string)$case['partner_email']);
+ return array_map(static fn(string $mailbox): array=>case_receipt_email($case,'partner_request_withdrawn',$mailbox,'Partner search request withdrawn: '.(string)($case['item_title']??'Case'),$body),$mailboxes);
 }
 function case_has_partner_correspondence(array $case): bool {
  $q=db()->prepare("SELECT 1 FROM case_events WHERE case_id=? AND event_type IN ('partner_handoff_sent','partner_handoff_result','partner_handoff_delivery') LIMIT 1");

@@ -288,7 +288,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if($assignedStaff){event($newId,'assigned','Case initially assigned to '.$assignedStaff['display_name']);notify_case_assignee($case,$assignedStaff);}
         $openingText='Thank you for letting us know you’re having trouble locating this item. Your library has opened a Claims Returned search, and staff will search for it over the coming weeks. While the search is underway, please continue checking places where the item may be, such as your home or office. We’ll contact you when the search reaches its final outcome. We appreciate your patience.';$nr=alma_append_claim_note($case,patron_notice_text($case,$openingText));event($newId,'alma_note',$nr['ok']?'Added initial patron notification to Alma user notes':'Initial Alma note not updated',['ok'=>$nr['ok'],'skipped'=>$nr['skipped']??false,'error'=>$nr['error']??'']);notice_message($case,$openingText);
         flash('Case '.$public.' created. No search request was sent. Review the current search step on the case page to send one when ready.');redirect(claims_case_path($newId,$queueReturn));
-    }elseif(in_array($action,['partner_handoff_send','partner_handoff_revoke','partner_handoff_staff_result'],true)){
+    }elseif(in_array($action,['partner_handoff_send','partner_handoff_refresh','partner_handoff_confirm','partner_handoff_revoke','partner_handoff_staff_result'],true)){
         if(!$case||!partner_handoff_can_manage($case)){http_response_code(403);exit('Access denied.');}
         $step=(int)($_POST['handoff_step']??0);
         $target=case_search_request_step($case);
@@ -297,24 +297,73 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             redirect(claims_case_path($id,$queueReturn).'#search-steps');
         }
         $handoffReturn=claims_case_path($id,$queueReturn,['search'=>$step]).case_search_anchor($step);
-        if($action==='partner_handoff_send'){
-            $mailboxes=partner_handoff_mailboxes($case);
-            if($case['stage']==='closed'||!partner_handoff_available()||!$mailboxes){
-                flash('Save a valid search team mailbox and enable search emails before sending the request.','error');
+        if(in_array($action,['partner_handoff_send','partner_handoff_refresh','partner_handoff_confirm'],true)){
+            if(case_search_current($case)!==$step){
+                flash('Open the current search step before sending a new request.','error');redirect($handoffReturn);
+            }
+            if(!partner_handoff_available()){
+                flash('Verified response links are unavailable. Ask the site administrator to check HTTPS and the handoff migration.','error');
                 redirect($handoffReturn);
             }
-            [$subject,$body]=partner_handoff_request_message($case,'[Secure response link added when you send]');
-            $plan=['mailboxes'=>$mailboxes,'subject'=>$subject,'body'=>$body,'step'=>$step];
-            if(!$casePreview||!hash_equals($casePreview['plan'],claim_preview_fingerprint($plan)))claim_render_search_request_preview($case,$queueReturn,$mailboxes,$plan);
+            $postedText=static fn(string $key,string $fallback,int $max): string =>
+                mb_substr(trim(is_string($_POST[$key]??null)?$_POST[$key]:$fallback),0,$max);
+            $name=$postedText('partner_name',(string)($case['partner_name']??''),190);
+            $defaultEmail=(string)($case['partner_email']??'');
+            if($defaultEmail===''&&$case['loan_type']!=='local')$defaultEmail=resource_sharing_contact_email($name,(string)$case['loan_type']);
+            $email=$postedText('partner_email',$defaultEmail,255);
+            $note=$postedText('partner_request_note','',1001);
+            $draft=array_replace($case,['partner_name'=>$name,'partner_email'=>$email,'partner_notify_email'=>1]);
+            $validEmail=mb_strlen($email)<=254&&valid_email_list($email,false);
+            $mailboxes=$validEmail?partner_handoff_mailboxes($draft):[];
+            [$subject,$body]=partner_handoff_request_message($draft,'[Secure response link added when you send]',$note);
+            $plan=['step'=>$step,'partner_name'=>$name,'partner_email'=>$email,'note'=>$note,'mailboxes'=>$mailboxes,'subject'=>$subject,'body'=>$body];
+            if($action!=='partner_handoff_confirm')claim_render_search_request_preview($case,$queueReturn,$plan);
+            $entry=claim_preview_take($_SESSION,$_POST['handoff_preview']??null,(int)user()['id'],$id,$case,time());
+            $problem=match(true){
+                !$entry=>'This preview expired or the case changed. Review the current email before sending.',
+                !$mailboxes=>'Enter a valid work email for the search team.',
+                $case['loan_type']==='CLS'&&!valid_cls_partner_library($name)=>'Choose a partner library institution for CLS cases.',
+                mb_strlen($note)>1000=>'Keep the partner note to 1,000 characters or fewer.',
+                !hash_equals($entry['plan'],claim_preview_fingerprint($plan))=>'The contact details or note changed. Review this updated email and confirm before sending.',
+                ($_POST['confirm_partner_send']??'')!=='1'=>'Check the confirmation box after reviewing the email.',
+                default=>null,
+            };
+            if($problem!==null)claim_render_search_request_preview($case,$queueReturn,$plan,$problem);
+            $column=db()->query("SHOW COLUMNS FROM claims_cases LIKE 'search_{$step}_status'")->fetch();
+            if(!$column||!str_contains((string)$column['Type'],"'partner_requested'")){
+                flash('The search status migration is required before sending. Ask the administrator to run php bin/migrate-partner-search-requested.php.','error');
+                redirect($handoffReturn);
+            }
+            $pdo=db();$pdo->beginTransaction();
+            try {
+                $fresh=partner_handoff_locked_case($pdo,$id);
+                // Compare the same case view used to issue the one-time preview.
+                $freshView=$fresh?case_by_id($id):null;
+                if(!$freshView||!partner_handoff_can_manage($freshView)||case_search_current($freshView)!==$step||case_search_request_step($freshView)!==$step
+                    ||!hash_equals($entry['fingerprint'],claim_preview_fingerprint($freshView))){
+                    $pdo->rollBack();flash('The case changed. Review the current step again before sending.','error');redirect($handoffReturn);
+                }
+                $existingAddress=partner_handoff_mailboxes(array_replace($freshView,['partner_notify_email'=>1]));
+                $revokedAddress=false;
+                foreach(array_diff($existingAddress,$mailboxes) as $oldMailbox){
+                    $q=$pdo->prepare('UPDATE claim_partner_handoffs SET revoked_at=UTC_TIMESTAMP(),code_hash=NULL,code_binding=NULL,code_expires_at=NULL WHERE case_id=? AND mailbox=? AND revoked_at IS NULL');
+                    $q->execute([$id,$oldMailbox]);$revokedAddress=$revokedAddress||$q->rowCount()>0;
+                }
+                if($revokedAddress)event($id,'partner_handoff_revoked','Response links for removed addresses were revoked.',['search_step'=>$step]);
+                $q=$pdo->prepare("UPDATE claims_cases SET partner_name=?,partner_email=?,partner_notify_email=1,search_{$step}_status='partner_requested',search_{$step}_at=COALESCE(search_{$step}_at,UTC_TIMESTAMP()),search_{$step}_by=COALESCE(search_{$step}_by,?) WHERE id=? AND institution_id=?");
+                $q->execute([$name,$email,user()['id'],$id,(int)$freshView['institution_id']]);
+                if(search_status($freshView,$step)!=='partner_requested')event($id,'search_'.$step,'Partner library search requested.',['previous_status'=>search_status($freshView,$step)]);
+                $pdo->commit();
+            }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
             $sent=0;$failed=[];
             foreach($mailboxes as $mailbox){
                 $singlePlan=['mailbox'=>$mailbox,'subject'=>$subject,'body'=>$body];
-                [$ok,$resultMessage]=partner_handoff_staff($case,'send',$mailbox,claim_preview_fingerprint($singlePlan),$step);
+                [$ok,$resultMessage]=partner_handoff_staff($draft,'send',$mailbox,claim_preview_fingerprint($singlePlan),$step,$note);
                 if($ok)$sent++;else $failed[]=$mailbox.': '.$resultMessage;
             }
             if(!$failed)flash('Search request sent to '.count($mailboxes).' '.(count($mailboxes)===1?'mailbox':'mailboxes').'.','success');
             elseif($sent)flash('Search request sent to '.$sent.' of '.count($mailboxes).' mailboxes. Failed: '.implode('; ',$failed),'error');
-            else flash('No search requests were sent. '.implode('; ',$failed),'error');
+            else flash('No search requests were sent. The request remains in the tracker. '.implode('; ',$failed),'error');
             redirect($handoffReturn);
         }
         [$ok,$message]=$action==='partner_handoff_staff_result'?partner_handoff_staff_result($case,$_POST):partner_handoff_staff($case,'revoke','',null,$step);
@@ -347,7 +396,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $finalOnly=$case['stage']==='resolution';
         $expected=$finalOnly?4:case_search_current($case);
         $return=claims_case_path($id,$queueReturn).'#search-steps';
-        if(!$expected||$expected!==$n||!in_array($status,['not_found','complete','partner_requested'],true)||($finalOnly&&$status==='partner_requested')||mb_strlen($note)>8000){
+        if(!$expected||$expected!==$n||!in_array($status,['not_found','complete'],true)||mb_strlen($note)>8000){
             flash('Choose a valid outcome for the current search step.','error');redirect($return);
         }
         if(!$finalOnly&&$note===''&&search_status($case,$n)==='partner_requested'){
@@ -356,16 +405,10 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $withdrawPartnerRequest=!$finalOnly&&search_status($case,$n)==='partner_requested'&&$status!=='partner_requested';
         $note=claims_search_note($note,$_POST['search_locations']??[]);
         $scope=case_search_request_step($case);
-        $state=case_search_handoff_state($case,$scope?:$n,case_search_events(db(),$id));
-        if(($status==='partner_requested'&&$state['visible'])||(!$withdrawPartnerRequest&&!case_search_outcome_allowed($state,$status))){
+        $searchEvents=case_search_events(db(),$id);
+        $state=case_search_handoff_state($case,$scope?:$n,$searchEvents);
+        if(!$withdrawPartnerRequest&&!case_search_outcome_allowed($state,$status)){
             flash('Review the search team’s current response before changing the outcome.','error');redirect($return);
-        }
-        if($status==='partner_requested'){
-            $column=db()->query("SHOW COLUMNS FROM claims_cases LIKE 'search_{$n}_status'")->fetch();
-            if(!$column||!str_contains((string)$column['Type'],"'partner_requested'")){
-                flash('This server needs a database update before it can save “Partner Search Requested.” Run php bin/migrate-partner-search-requested.php, then try again.','error');
-                redirect($return);
-            }
         }
         $isFinal=$status==='complete'||($n===4&&$status==='not_found');
         if($isFinal){
@@ -374,6 +417,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $closePlan=claim_preview_plan($kind,$case);
             $closePlan['outcome']=$status==='complete'?'Item found':'Item not found';
             $closePlan['partner_notes']=$note!==''&&(int)$case['partner_notify_email']===1&&trim((string)$case['partner_email'])!=='';
+            if($withdrawPartnerRequest){
+                $withdrawTargets=case_search_withdrawal_mailboxes($case,$n,$searchEvents);
+                $closePlan['targets']['Search team']=$withdrawTargets?implode(', ',$withdrawTargets):'No request was sent; no withdrawal email.';
+                $closePlan['partner_notes']=false;
+            }
+
             $closureCheckin=$status==='complete'?alma_item_checkin_status($case):null;
             $warning=null;
             if($closureCheckin&&($closureCheckin['state']??'unknown')!=='checked_in'){
@@ -387,17 +436,18 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if(!$casePreview||($warning!==null&&!$reviewedWarning)||!hash_equals($casePreview['plan'],claim_preview_fingerprint($closePlan)))claim_render_preview($kind,$closePlan,$case,$queueReturn,$warning);
         }
         $oldStatus=search_status($case,$n);
-        $hold=$status==='partner_requested';
-        $nextStage=$isFinal?'closed':($hold?'search_'.$n:'search_'.($n+1));
+        $nextStage=$isFinal?'closed':'search_'.($n+1);
         $resolution=$isFinal?($status==='complete'?'complete':'not_found'):'';
         $closed=$isFinal?gmdate('Y-m-d H:i:s'):null;
-        $next=$isFinal?null:($hold?$case['next_action_at']:($case['search_'.($n+1).'_due_at']??gmdate('Y-m-d',strtotime('+'.($n+1).' weeks'))));
+        $next=$isFinal?null:($case['search_'.($n+1).'_due_at']??gmdate('Y-m-d',strtotime('+'.($n+1).' weeks')));
         db()->beginTransaction();
         $row=db()->prepare('SELECT id FROM claims_cases WHERE id=? FOR UPDATE');$row->execute([$id]);
         $fresh=case_by_id($id);
         $fingerprint=$isFinal?$casePreview['fingerprint']:claim_preview_fingerprint($case);
-        $freshState=$fresh?case_search_handoff_state($fresh,$scope?:$n,case_search_events(db(),$id)):null;
-        if(!$fresh||!hash_equals($fingerprint,claim_preview_fingerprint($fresh))||(!$withdrawPartnerRequest&&!case_search_outcome_allowed($freshState,$status))||($hold&&$freshState['visible'])){
+        $freshEvents=$fresh?case_search_events(db(),$id):[];
+        $freshState=$fresh?case_search_handoff_state($fresh,$scope?:$n,$freshEvents):null;
+        $withdrawMailboxes=$fresh&&$withdrawPartnerRequest?case_search_withdrawal_mailboxes($fresh,$n,$freshEvents):[];
+        if(!$fresh||!hash_equals($fingerprint,claim_preview_fingerprint($fresh))||(!$withdrawPartnerRequest&&!case_search_outcome_allowed($freshState,$status))){
             db()->rollBack();flash('Case details changed. Review the current step again.','error');redirect($return);
         }
         if($finalOnly){
@@ -407,7 +457,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $q=db()->prepare("UPDATE claims_cases SET search_{$n}_at=COALESCE(search_{$n}_at,UTC_TIMESTAMP()),search_{$n}_by=?,search_{$n}_result=?,search_{$n}_status=?,stage=?,resolution=?,resolution_note=?,closed_at=?,next_action_at=? WHERE id=? AND institution_id=?");
             $q->execute([user()['id'],$note,$status,$nextStage,$resolution,$isFinal?$note:null,$closed,$next,$id,(int)$case['institution_id']]);
         }
-        if($isFinal||$withdrawPartnerRequest||(!$hold&&$freshState['visible'])){
+        if($isFinal||$withdrawPartnerRequest||$freshState['visible']){
             partner_handoff_revoke($id);
             if($withdrawPartnerRequest||!$isFinal)db()->prepare("UPDATE claims_cases SET partner_status='not_required',partner_requested_at=NULL,partner_completed_at=NULL WHERE id=?")->execute([$id]);
         }
@@ -416,10 +466,6 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         event($id,$finalOnly?'resolution':'search_'.$n,($finalOnly?'Resolution recorded':('Search '.$n.' updated')).': '.$eventOutcome,['note'=>$note,'previous_status'=>$oldStatus]);
         db()->commit();
         $case=case_by_id($id);
-        if($hold){
-            flash('Search '.$n.' saved. Review the request before sending it. No email was sent.');
-            redirect(claims_case_path($id,$queueReturn,['search'=>$n]).case_search_anchor($n));
-        }
         $caseUrl=app_url().'/case.php?id='.(int)$case['id'];$almaNote='WRLC Claims Returned Case - '.$case['public_id']."\nSearch Notes: ".($note!==''?$note:'(No search notes entered)')."\nStep: ".($finalOnly?'Final resolution':'Search '.$n)."\nCase URL: ".$caseUrl;$nr=alma_append_claim_note($case,$almaNote);event($id,'alma_note',$nr['ok']?'Updated Alma user note':'Alma note update not completed',['ok'=>$nr['ok'],'skipped'=>$nr['skipped']??false,'error'=>$nr['error']??'']);
         $statusSummary=match($status){'complete'=>'item found','not_found'=>'item not found',default=>'another university is looking for the item'};
         $partnerUpdate=($finalOnly?"Resolution update: ":"Search {$n} update: ").$statusSummary.'.';
@@ -428,7 +474,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if($withdrawPartnerRequest){
             $withdrawal='The partner search request for this case has been withdrawn. No further action is required from your team at this time.';
             if($isFinal)$withdrawal.=' The case is now closed with outcome: '.($resolution==='complete'?'item found':'item not found').'.';
-            notify_partner_request_withdrawn($case,$withdrawal);
+            if($withdrawMailboxes)notify_partner_request_withdrawn($case,$withdrawal,$withdrawMailboxes);
         }elseif($isFinal&&case_has_partner_correspondence($case))notify_partner_case_closed($case);
         else notify_partner_update($case,'Partner search update: '.$case['item_title'],$partnerUpdate);
         if($status==='complete'){$closedText=match($closureCheckin['state']??'unknown'){'checked_in'=>'Good news—we found your item, and Alma now shows it as checked in. Your account has been updated. Thank you for your patience while we looked into this.','checked_out'=>'Good news—we found your item. Alma still shows it as checked out to your account, so it may not yet be reflected as returned. Please contact your library so staff can confirm its return and help update your account.','checked_out_other_patron'=>'Good news—we found your item. Alma shows it is currently checked out to a different patron. Please contact your library if you have questions.','not_confirmed'=>'Good news—we found your item. Alma does not currently confirm that it has been checked in. Please contact your library if your account still shows a charge or if you have questions.','unknown'=>'Good news—we found your item. We could not confirm its check-in status in Alma, so please contact your library if your account still shows a charge or if you have questions.',default=>'Good news—we found your item. Please contact your library if your account still shows a charge or if you have questions.'};$closedNote=alma_append_claim_note($case,patron_notice_text($case,$closedText));event($id,'alma_note',$closedNote['ok']?'Added case closure note to Alma':'Case closure note not added to Alma',['ok'=>$closedNote['ok'],'already_present'=>$closedNote['already_present']??false,'skipped'=>$closedNote['skipped']??false,'error'=>$closedNote['error']??'']);notice_message($case,$closedText);}elseif($isFinal){$closedText='Thank you for your patience while we searched for your item. Unfortunately, we were unable to locate it. Any applicable lost-item replacement charges remain in place. If you think this result is incorrect or have questions, please contact your library—we are happy to help.';$closedNote=alma_append_claim_note($case,patron_notice_text($case,$closedText));event($id,'alma_note',$closedNote['ok']?'Added case closure note to Alma':'Case closure note not added to Alma',['ok'=>$closedNote['ok'],'already_present'=>$closedNote['already_present']??false,'skipped'=>$closedNote['skipped']??false,'error'=>$closedNote['error']??'']);notice_message($case,$closedText);}

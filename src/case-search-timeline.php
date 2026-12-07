@@ -94,6 +94,23 @@ function case_search_handoff_state(array $case,int $step,array $events,array $ac
         'latest_result'=>$newRequest?null:$latestResult,'latest_sent'=>$newRequest?null:$latestSent,'closed'=>$closed,'revoked'=>$revoked];
 }
 
+/** Use actual successful sends on this step, never the current contact list. */
+function case_search_withdrawal_mailboxes(array $case,int $step,array $events): array {
+    $legacy=case_search_legacy_step($case);
+    $recipients=[];
+    foreach($events as $event){
+        $type=$event['event_type']??'';
+        if(in_array($type,['created','reopened'],true))break;
+        $detail=case_search_details($event);
+        if(((int)($detail['search_step']??0)?:$legacy)!==$step)continue;
+        if($type==='partner_handoff_revoked'&&($detail['reason']??'')==='outcome_changed')break;
+        if($type!=='partner_handoff_sent')continue;
+        $mailbox=strtolower(trim((string)($detail['mailbox']??'')));
+        if(filter_var($mailbox,FILTER_VALIDATE_EMAIL))$recipients[$mailbox]=$mailbox;
+    }
+    return array_values($recipients);
+}
+
 function case_search_handoff_links(array $links,array $events,int $step,int $legacyStep): array {
     $scopes=[];
     foreach($events as $event){
@@ -201,7 +218,7 @@ function render_case_search_timeline(array $case,array $states,array $links,stri
             $html.='<form method="post" action="'.h($base).'" class="case-edit-step"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="edit_search_notes"><input type="hidden" name="search_number" value="'.$selected.'"><label>Search notes<textarea name="search_note" rows="5" maxlength="8000">'.h($case["search_{$selected}_result"]??'').'</textarea></label>'.($selected===$current?'<label>Search due date<input type="date" name="search_due_date" value="'.h($due?substr($due,0,10):'').'"></label>':'').'<p class="muted">Editing notes does not change progress or send email.</p><div class="actions"><button>Save edits</button><a class="button secondary" href="'.h($base.'#search-steps').'">Cancel</a></div></form>';
             if($selected===$current&&$status==='partner_requested'){
                 $notFoundLabel=$selected===4?'Not found — close case':'Not found — continue searching';
-                $html.='<form method="post" action="'.h($base).'" class="case-withdraw-partner-form"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="save_search"><input type="hidden" name="search_number" value="'.$selected.'"><input type="hidden" name="quick_search" value="1"><label>Search outcome<select name="search_status" required><option value="">Select a replacement outcome</option><option value="not_found">'.h($notFoundLabel).'</option><option value="complete">Item found</option></select></label><label>Search notes<textarea name="search_note" rows="3" maxlength="8000">'.h($case["search_{$selected}_result"]??'').'</textarea></label><p class="muted">Saving a replacement outcome withdraws this partner request, revokes active response links, and emails the partner contact that no further action is required.</p><button class="danger" type="submit">Withdraw partner request and save outcome</button></form>';
+                $html.='<form method="post" action="'.h($base).'" class="case-withdraw-partner-form"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="save_search"><input type="hidden" name="search_number" value="'.$selected.'"><input type="hidden" name="quick_search" value="1"><label>Search outcome<select name="search_status" required><option value="">Select a replacement outcome</option><option value="not_found">'.h($notFoundLabel).'</option><option value="complete">Item found</option></select></label><label>Search notes<textarea name="search_note" rows="3" maxlength="8000">'.h($case["search_{$selected}_result"]??'').'</textarea></label><p class="muted">Saving a replacement outcome withdraws this partner request, revokes active response links, and notifies the work mailboxes that were sent the request. If it was never sent, no email goes out.</p><button class="danger" type="submit">Withdraw partner request and save outcome</button></form>';
             }
         }else{
             $recorded=trim((string)($case["search_{$selected}_result"]??''));
