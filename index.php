@@ -27,7 +27,7 @@ if($allInstitutions) $institutions=db()->query('SELECT id,name FROM institutions
 $returnPath=claims_queue_url($filters);
 $openUrl='case.php?'.http_build_query(['return'=>$returnPath],'','&',PHP_QUERY_RFC3986);
 $scopeLabel=$allInstitutions?($institutionId?'Filtered institution':'All institutions'):institution_label((string)user()['institution_name']);
-$views=['all'=>'All active','mine'=>'My cases','due'=>'Due now','partner'=>'Waiting on partner','partner-results'=>'Partner results','unassigned'=>'Unassigned'];
+$views=['all'=>'All active','mine'=>'My cases','due'=>'Due now','partner'=>'Waiting on search team','partner-results'=>'Search team results','unassigned'=>'Unassigned'];
 render_start('Claims Tracker queue');
 ?>
 <link rel="stylesheet" href="assets/claims-worklist.css?v=1">

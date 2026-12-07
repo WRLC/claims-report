@@ -5,7 +5,15 @@ function email_addresses(string $value):array {return array_filter(array_map('tr
 function expect_handoff(bool $ok,string $name):void {if(!$ok)throw new RuntimeException($name);}
 $case=['loan_type'=>'ILL','partner_notify_email'=>1,'partner_name'=>'A lending library','partner_email'=>'Library@example.invalid, library@example.invalid, bad, alternate@example.invalid'];
 expect_handoff(partner_handoff_mailboxes($case)===['library@example.invalid','alternate@example.invalid'],'Only configured valid partner mailboxes, deduplicated');
-expect_handoff(partner_handoff_mailboxes(array_replace($case,['loan_type'=>'local']))===[],'Local cases cannot hand off');
+foreach(['local','CLS','P2P','ILL'] as $type){
+    expect_handoff(partner_handoff_mailboxes(array_replace($case,['loan_type'=>$type,'partner_name'=>'']))===['library@example.invalid','alternate@example.invalid'],'Enabled mailbox supports '.$type);
+}
+[$subject,$body]=partner_handoff_request_message(['public_id'=>'CASE','item_title'=>"A library book
+Subtitle",'item_barcode'=>'1234','patron_name'=>'PRIVATE'],'https://example.invalid/partner-handoff.php?t=synthetic');
+expect_handoff(str_contains($subject,'Action requested: search')&&!str_contains($subject,"
+"),'Action is stated and subject has no newlines');
+expect_handoff(str_contains($body,'Please search your library')&&str_contains($body,'Barcode: 1234')&&str_contains($body,'/partner-handoff.php?'),'Email has actionable instructions and scoped response URL');
+expect_handoff(!str_contains($body,'PRIVATE')&&!str_contains($body,'?share='),'No patron information or generic permalink');
 expect_handoff(partner_handoff_mailboxes(array_replace($case,['partner_notify_email'=>0]))===[],'Opt out disables handoff');
 expect_handoff(partner_handoff_mailbox_label('library@example.invalid')==='l•••@example.invalid','Public view masks local part');
 $one=partner_handoff_hash_code(1,'session-a','012345','test-secret');

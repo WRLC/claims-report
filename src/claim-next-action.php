@@ -41,6 +41,9 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved):
         }
         $html.='<label>'.($isResolution?'Resolution notes':'Search notes').' (optional)<textarea name="search_note" rows="2"></textarea></label><div class="actions"><button>'.($isResolution?'Save resolution':'Save Search '.$search).'</button></div></form>';
     }
+    if($stage==='closed'&&can_edit()){
+        $html.='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><button class="secondary" name="action" value="reopen">Reopen case</button></form>';
+    }
     if($saved&&can_edit()){
         $next=claims_queue_next_due_id((int)$case['id'],$returnPath);
         $html.='<div class="claim-post-save actions">'.($next?'<a class="button secondary" href="'.h(claims_case_path($next,$returnPath)).'">Next due case →</a>':'<p class="muted">No other due cases in this view.</p>').'<a href="'.h($returnPath).'">Back to queue</a></div>';
