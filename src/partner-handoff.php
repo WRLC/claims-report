@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/alma-search-hint.php';
 
 function partner_handoff_storage_ready(): bool {
     static $ready;
@@ -34,8 +35,24 @@ function partner_handoff_choices(): array {
     return ['in_progress'=>'Searching','complete'=>'Found','not_found'=>'Not found'];
 }
 
+/** Reply is due one week after a request; non-found partner updates add another week. */
+function partner_handoff_reply_due_at(int $caseId,string $currentStatus): ?int {
+    if($currentStatus==='complete')return null;
+    $timeline=[];
+    $q=db()->prepare("SELECT event_type,detail_json,created_at FROM case_events WHERE case_id=? AND event_type IN ('partner_handoff_sent','partner_handoff_result') ORDER BY id ASC");
+    $q->execute([$caseId]);
+    foreach($q->fetchAll() as $entry){$details=json_decode((string)($entry['detail_json']??''),true);$timeline[]=['type'=>$entry['event_type']==='partner_handoff_sent'?'sent':'result','status'=>(string)(is_array($details)?($details['status']??''):''),'time'=>(string)$entry['created_at']];}
+    $q=db()->prepare("SELECT created_at FROM notification_log WHERE case_id=? AND channel='email' AND template_key='partner_search_by_reply' AND status='sent' ORDER BY id ASC");
+    $q->execute([$caseId]);
+    foreach($q->fetchAll() as $entry)$timeline[]=['type'=>'sent','status'=>'','time'=>(string)$entry['created_at']];
+    usort($timeline,static function(array $a,array $b):int{$time=strcmp($a['time'],$b['time']);if($time!==0)return $time;return ($a['type']==='sent'?0:1)<=>($b['type']==='sent'?0:1);});
+    $due=null;
+    foreach($timeline as $entry){$time=strtotime($entry['time']);if(!$time)continue;if($entry['type']==='sent')$due=$time+7*86400;elseif($entry['status']!=='complete'&&$due!==null)$due+=7*86400;}
+    return $due;
+}
+
 function partner_handoff_locked_case(PDO $pdo,int $id): ?array {
-    $q=$pdo->prepare('SELECT c.*,i.name AS institution_name,COALESCE(u.display_name,creator.display_name) AS assignee_name,COALESCE(u.email,creator.email) AS assignee_email FROM claims_cases c JOIN institutions i ON i.id=c.institution_id LEFT JOIN users u ON u.id=c.assigned_to AND u.active=1 LEFT JOIN users creator ON creator.id=c.created_by AND creator.active=1 WHERE c.id=? FOR UPDATE');
+    $q=$pdo->prepare('SELECT c.*,i.name AS institution_name,COALESCE(u.display_name,creator.display_name) AS assignee_name,COALESCE(u.email,creator.email) AS assignee_email,u.email AS assigned_owner_email FROM claims_cases c JOIN institutions i ON i.id=c.institution_id LEFT JOIN users u ON u.id=c.assigned_to AND u.active=1 LEFT JOIN users creator ON creator.id=c.created_by AND creator.active=1 WHERE c.id=? FOR UPDATE');
     $q->execute([$id]);return $q->fetch()?:null;
 }
 
@@ -165,15 +182,13 @@ function partner_handoff_public_action(string $token,array $link,string $action,
             if(!is_string($choice)||!isset(partner_handoff_choices()[$choice])||!is_string($note)||mb_strlen($note)>1000){
                 $pdo->rollBack();return [false,'Choose a result and limit the optional note to 1,000 characters.'];
             }
-            if(in_array($case['partner_status'],['complete','not_found'],true)||($choice==='in_progress'&&$case['partner_status']==='in_progress')){
-                $pdo->rollBack();return [false,'An update was already recorded. Contact the case owner to correct a final result.'];
-            }
             $q=$pdo->prepare("UPDATE claims_cases SET partner_status=?,partner_completed_at=IF(?='in_progress',NULL,UTC_TIMESTAMP()) WHERE id=?");
             $q->execute([$choice,$choice,$id]);
             // Visitors never inherit any simultaneously signed-in staff identity in the audit log.
             $q=$pdo->prepare('INSERT INTO case_events (case_id,actor_user_id,event_type,summary,detail_json) VALUES (?,NULL,?,?,?)');
             $q->execute([$id,'partner_handoff_result','Partner reported: '.partner_handoff_choices()[$choice],
                 json_encode(['mailbox'=>$fresh['mailbox'],'status'=>$choice,'note'=>trim($note)],JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE)]);
+            $case=partner_handoff_locked_case($pdo,$id);
         }else{$pdo->rollBack();return [false,'Unknown handoff action.'];}
         $pdo->commit();
     }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
@@ -182,7 +197,24 @@ function partner_handoff_public_action(string $token,array $link,string $action,
         $sent=app_mail($recipient,'WRLC partner search verification code',"Your code is {$code}. It expires in 10 minutes. Enter it only on the partner case page where you requested it. If you didn’t request it, ignore this email.");
         return $sent?[true,'Verification code handed to the mail server.']: [false,'The mail server did not accept the verification email. Wait a minute and try again, or contact the case owner.'];
     }
-    return [true,$action==='verify'?'Mailbox verified. You can send an update.':'Update recorded. The owning library can see it in the tracker.'];
+    if($action==='submit'){
+        $ownerEmail=trim((string)($case['assigned_owner_email']??''));
+        if(filter_var($ownerEmail,FILTER_VALIDATE_EMAIL)){
+            $ownerName=trim((string)($case['assignee_name']??''))?:'Case owner';
+            $note=trim((string)($post['note']??''));
+            $body="Hello {$ownerName},\n\nThe partner search team sent an update for a case you own.\n\n";
+            $body.="Case: {$case['public_id']}\nItem: {$case['item_title']}\nBarcode: ".($case['item_barcode']?:'Not provided')."\n";
+            $body.="Partner mailbox: {$link['mailbox']}\nLatest result: ".partner_handoff_choices()[(string)$post['status']]."\n";
+            $body.="Partner note: ".($note!==''?$note:'No note provided.')."\n\nView the case: ".app_url().'/case.php?id='.$id;
+            $mail=case_receipt_email($case,'assignee_partner_handoff_update',$ownerEmail,
+                'Partner search update: '.$case['item_title'].' · '.$case['public_id'],$body,false);
+            if(empty($mail['ok']))return [true,'Update recorded, but the case owner email could not be sent. Please contact the case owner directly.'];
+            return [true,'Update recorded and the case owner was notified by email. You can send another update with a new note.'];
+        }
+        case_receipt_missing_recipient($case,'assignee_partner_handoff_update');
+        return [true,'Update recorded. No active case owner email is available, so no notification was sent.'];
+    }
+    return [true,$action==='verify'?'Mailbox verified. You can send updates from this page.':'Update recorded. You can send another update with a new note; the owning library can see each update in the tracker.'];
 }
 
 function partner_handoff_staff_result(array $case,array $post): array {
@@ -206,64 +238,110 @@ function partner_handoff_staff_result(array $case,array $post): array {
     }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
 }
 
-function render_partner_handoff_staff(array $case,string $returnPath): string {
+function render_partner_handoff_staff(array $case,string $returnPath,string $settingsFields=''): string {
     if(!partner_handoff_can_manage($case))return '';
-    if(!partner_handoff_available())return '<section class="card" id="partner-handoff" aria-labelledby="partner-handoff-heading"><h2 id="partner-handoff-heading">Search handoff</h2><p>Verified response links are unavailable on this installation. Ask the site administrator to check the partner handoff migration and HTTPS configuration.</p></section>';
+    $title=$case['loan_type']==='local'?'Local search request':'Partner search request';
+    $collapsed=trim((string)($case['partner_name']??''))===''&&trim((string)($case['partner_email']??''))==='';
+    $heading=$collapsed?'<details class="partner-handoff-collapsed"><summary><span id="partner-handoff-heading">'.h($title).'</span></summary><div class="partner-handoff-collapsed-content">':'<h2 id="partner-handoff-heading">'.h($title).'</h2>';
+    $closeCollapsed=$collapsed?'</div></details>':'';
+    if(!partner_handoff_available())return '<section class="card" id="partner-handoff" aria-labelledby="partner-handoff-heading">'.$heading.($settingsFields!==''?'<div class="partner-settings">'.$settingsFields.'<div class="partner-settings-actions"><button class="secondary" type="submit" form="partner-settings-form">Update Contact information</button></div><p class="muted partner-settings-help">Updating contact information saves these settings only. It does not send a search request.</p></div>':'').'<p>Verified response links are unavailable on this installation. Ask the site administrator to check the partner handoff migration and HTTPS configuration.</p>'.$closeCollapsed.'</section>';
     $id=(int)$case['id'];
     $q=db()->prepare('SELECT mailbox, expires_at FROM claim_partner_handoffs WHERE case_id=? AND activated_at IS NOT NULL AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP() ORDER BY id DESC');
     $q->execute([$id]);$active=$q->fetchAll();
-    $q=db()->prepare("SELECT detail_json,created_at FROM case_events WHERE case_id=? AND event_type='partner_handoff_result' ORDER BY id DESC LIMIT 1");
-    $q->execute([$id]);$result=$q->fetch();
-    $details=$result?json_decode((string)$result['detail_json'],true):[];
+    $q=db()->prepare("SELECT e.event_type,e.summary,e.detail_json,e.created_at,u.display_name FROM case_events e LEFT JOIN users u ON u.id=e.actor_user_id WHERE e.case_id=? AND e.event_type IN ('partner_handoff_sent','partner_handoff_result','partner_handoff_delivery') ORDER BY e.id DESC");
+    $q->execute([$id]);$correspondence=$q->fetchAll();
     $opts=partner_handoff_mailboxes($case);
-    $form='<form method="post" action="'.h(claims_case_path($id,$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'">';
-    $html='<section class="card" id="partner-handoff" aria-labelledby="partner-handoff-heading"><h2 id="partner-handoff-heading">'.($case['loan_type']==='local'?'Local search request':'Partner search request').'</h2>';
+    $form='<form class="partner-handoff-form" method="post" action="'.h(claims_case_path($id,$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'">';
+    $html='<section class="card" id="partner-handoff" aria-labelledby="partner-handoff-heading">'.$heading;
     $html.='<p>Email a request to search for this exact item. Recipients can respond without an account after verifying their work mailbox. Their result appears here and in <a href="index.php?view=partner-results">Search team results</a>.</p>';
-    if($case['stage']==='closed')$html.='<p><strong>Request status: Closed.</strong> Response links are no longer active.</p>';
-    elseif($case['partner_status']==='complete')$html.='<p><strong>Request status: Found · Ready to verify.</strong> Verify the item and its Alma status. Then record the outcome in the case; it is still open.</p>';
-    elseif($case['partner_status']==='not_found')$html.='<p><strong>Request status: Not found.</strong> Review where the team looked, then continue the case’s remaining search steps.</p>';
-    elseif($case['partner_status']==='in_progress')$html.='<p><strong>Request status: Searching.</strong> The team acknowledged the request. Check back for their final result.</p>';
-    elseif($active)$html.='<p><strong>Request status: Awaiting response.</strong> The request was handed to the mail server. A result has not been recorded.</p>';
-    else $html.='<p><strong>Request status: No active link.</strong> Review and send a request below when you want the team to search.</p>';
-    if($case['stage']!=='closed')$html.='<details><summary>What responses to expect</summary><ul><li><strong>Searching:</strong> The team is checking their locations.</li><li><strong>Found:</strong> Verify the item and check-in in Alma before closing.</li><li><strong>Not found:</strong> Review their note, then decide the next search step.</li></ul></details>';
-    if(is_array($details)&&$details&&isset(partner_handoff_choices()[$details['status']??''])){
-        $html.='<p><strong>Latest search handoff result:</strong> '.h(partner_handoff_choices()[$details['status']]).' · '.h($details['mailbox']??'Recorded by staff').'</p>';
-        if(trim((string)($details['note']??''))!=='')$html.='<p class="partner-handoff-note">'.nl2br(h($details['note'])).'</p>';
+    if($settingsFields!==''){
+        $html.='<div class="partner-settings">'.$settingsFields.'<div class="partner-settings-actions"><button class="secondary" type="submit" form="partner-settings-form">Update Contact information</button>';
+        if($opts&&$case['stage']!=='closed')$html.=$form.'<input type="hidden" name="action" value="partner_handoff_send"><button>Send Search Request</button></form>';
+        $html.='</div><p class="muted partner-settings-help">Updating contact information saves these settings only. It does not send a search request.</p></div>';
     }
-    if($case['stage']==='closed')return $html.'</section>';
+    if($case['stage']==='closed'){$requestState='closed';$requestLabel='Closed';$requestMessage='Response links are no longer active.';}
+    elseif($case['partner_status']==='complete'){$requestState='found';$requestLabel='Found · Ready to verify';$requestMessage='Verify the item and its Alma status, then record the outcome in the case. The case is still open.';}
+    elseif($case['partner_status']==='not_found'){$requestState='not-found';$requestLabel='Not found';$requestMessage='Review where the team looked, then continue the case’s remaining search steps.';}
+    elseif($case['partner_status']==='in_progress'){$requestState='searching';$requestLabel='Searching';$requestMessage='The team acknowledged the request. Check back for its final result.';}
+    elseif($active){$requestState='waiting';$requestLabel='Awaiting response';$requestMessage='The request was handed to the mail server; a result has not been recorded.';}
+    else{$requestState='none';$requestLabel='No active link';$requestMessage='Review and send a request below when you want the team to search.';}
+    if($case['stage']!=='closed')$html.='<details><summary>What responses to expect</summary><ul><li><strong>Searching:</strong> The team is checking their locations.</li><li><strong>Found:</strong> Verify the item and check-in in Alma before closing.</li><li><strong>Not found:</strong> Review their note, then decide the next search step.</li></ul></details>';
+    $latest=$correspondence[0]??null;$details=$latest?json_decode((string)($latest['detail_json']??''),true):[];$details=is_array($details)?$details:[];
+    $latestStatus=(string)($details['status']??'');$hasResult=$latest&&$latest['event_type']==='partner_handoff_result'&&isset(partner_handoff_choices()[$latestStatus]);
+    $latestTime=$latest?trim((string)$latest['created_at']):'';$latestTime=$latestTime!==''?date('M j, Y g:i a',strtotime($latestTime)):'';
+    $latestSource=trim((string)($details['mailbox']??''));if($latestSource==='')$latestSource=trim((string)($latest['display_name']??''))?:'Recorded by staff';
+    if($latest){
+        $prefix=match($latest['event_type']){'partner_handoff_result'=>($details['source']??'')==='staff'?'Result recorded':'Response received','partner_handoff_sent'=>'Request sent',default=>'Delivery update'};
+        $latestMeta=$prefix.' '.($latestTime!==''?'· '.$latestTime.' · ':'').$latestSource;
+    }else $latestMeta='No correspondence has been recorded yet.';
+    $latestNote=trim((string)($details['note']??''));
+    $resultTone=match($requestState){'found'=>'complete','not-found'=>'not-found','searching'=>'in-progress','waiting'=>'waiting','closed'=>'closed','none'=>'none',default=>'update'};
+    $html.='<section class="handoff-latest-result handoff-result-'.h($resultTone).'" aria-label="Request status and latest correspondence"><p class="eyebrow">Request status · Latest handoff update</p><h3>'.h($requestLabel).'</h3><p class="handoff-result-meta">'.h($latestMeta).'</p><p class="handoff-status-message">'.h($requestMessage).'</p>';
+    if($latestNote!=='')$html.='<p class="partner-handoff-note">'.nl2br(h($latestNote)).'</p>';
+    $html.='</section>';
+    if($correspondence){
+        if(count($correspondence)>1){
+            $html.='<details class="handoff-history"><summary>Earlier correspondence ('.(count($correspondence)-1).')</summary><div class="table-wrap handoff-history-table-wrap"><table class="handoff-correspondence-table"><thead><tr><th scope="col">Date and time</th><th scope="col">Update</th><th scope="col">From</th><th scope="col">Note</th></tr></thead><tbody>';
+            foreach(array_slice($correspondence,1) as $entry){
+                $entryDetails=json_decode((string)($entry['detail_json']??''),true);$entryDetails=is_array($entryDetails)?$entryDetails:[];$entryStatus=(string)($entryDetails['status']??'');
+                $entryHasResult=$entry['event_type']==='partner_handoff_result'&&isset(partner_handoff_choices()[$entryStatus]);$entryTitle=$entryHasResult?partner_handoff_choices()[$entryStatus]:(string)$entry['summary'];
+                $entryTime=trim((string)$entry['created_at']);$entryTime=$entryTime!==''?date('M j, Y g:i a',strtotime($entryTime)):'Time unavailable';$entrySource=trim((string)($entryDetails['mailbox']??''));if($entrySource==='')$entrySource=trim((string)($entry['display_name']??''))?:'Recorded by staff';
+                $entryNote=trim((string)($entryDetails['note']??''));
+                $html.='<tr><td><time>'.h($entryTime).'</time></td><td><strong>'.h($entryTitle).'</strong></td><td>'.h($entrySource).'</td><td>'.($entryNote!==''?nl2br(h($entryNote)):'<span class="muted">No note</span>').'</td></tr>';
+            }
+            $html.='</tbody></table></div></details>';
+        }
+    }
+    if($case['stage']==='closed')return $html.$closeCollapsed.'</section>';
     $visibleLinks=0;
     foreach($active as $activeLink){
         if(!in_array($activeLink['mailbox'],$opts,true))continue;
         $visibleLinks++;
-        $html.='<p>Active response link for <strong>'.h($activeLink['mailbox']).'</strong>. Expires '.h(gmdate('M j, Y',strtotime($activeLink['expires_at'].' UTC'))).' or when the case closes.</p>';
+        $html.='<p class="handoff-active-link">Active response link for <strong>'.h($activeLink['mailbox']).'</strong>. Expires '.h(gmdate('M j, Y',strtotime($activeLink['expires_at'].' UTC'))).' or when the case closes.</p>';
     }
-    if($visibleLinks)$html.=$form.'<button class="secondary" name="action" value="partner_handoff_revoke">Revoke response links</button></form>';
-    if($opts){
-        $html.=$form.'<label>Search team mailbox<select name="handoff_mailbox" required>';
-        foreach($opts as $addr)$html.='<option value="'.h($addr).'">'.h($addr).'</option>';
-        $html.='</select></label><p class="muted">The email asks the team to search for this item. They don’t need an account, but must verify this mailbox to report a result. Resending replaces that mailbox’s previous link.</p><button name="action" value="partner_handoff_send">Review search request</button></form>';
-    }else $html.='<p>To send a request, save a search team mailbox and enable search emails under <a href="#case-search-settings">Assigned staff and search settings</a>. For a Local case, use your library’s circulation or search team mailbox.</p>';
-    $html.='<details><summary>Record a result received by email or phone</summary>'.$form.'<label>Outcome<select required name="status"><option value="">Choose a result</option>';
+    if($visibleLinks)$html.=$form.'<button class="secondary" name="action" value="partner_handoff_revoke" onclick="return confirm(\'Revoke all active response links? Recipients will lose access to the response form. You will need to send a new request to restore access.\')">Revoke response links</button></form>';
+    if($opts)$html.='<p class="muted">Reviewing the request sends it to every address in Search team email. Each mailbox gets its own response link.</p>';
+    else $html.='<p>To send a request, add one or more valid addresses under Search team email and enable search emails above. For a Local case, use your library’s circulation or search team mailbox.</p>';
+    $html.='<details class="handoff-record-result"><summary>Record a result received by email or phone</summary>'.$form.'<label>Outcome<select required name="status"><option value="">Choose a result</option>';
     foreach(partner_handoff_choices() as $key=>$value)$html.='<option value="'.h($key).'">'.h($value).'</option>';
     $html.='</select></label><label>Optional note<textarea name="note" rows="3" maxlength="1000"></textarea></label><p class="muted">This records the partner result only. It does not close the case, contact the patron, or update Alma.</p><button class="secondary" name="action" value="partner_handoff_staff_result">Record search team result</button></form></details>';
-    return $html.'</section>';
+    return $html.$closeCollapsed.'</section>';
 }
 
 function partner_handoff_request_message(array $case,string $responseUrl=''): array {
     $ref=(string)$case['public_id'];
     $title=trim(preg_replace('/[\r\n]+/',' ',(string)$case['item_title']));
     $barcode=trim((string)($case['item_barcode']??''));
+    $callNumber=partner_handoff_item_call_number($case);
     $subject='Action requested: search for '.$title.' · '.$ref;
-    $body="Please search your library for this item and report whether you are searching, found it, or did not find it.\n\n";
-    $body.="Title: {$title}\nBarcode: ".($barcode!==''?$barcode:'Not provided')."\nCase reference: {$ref}\n\n";
+    $body="Hello partner search team,\n\n";
+    $body.="You are receiving this request because this mailbox is listed as a partner search contact for the library handling this Claims Returned case. Please search your library for the exact item below, then let us know whether your team is searching, found it, or could not find it. If you find it, please add where it was located. If you cannot find it, a brief note about where you searched is helpful.\n\n";
+    $body.="Item to search for\nTitle: {$title}\nBarcode: ".($barcode!==''?$barcode:'Not provided')."\nCall number: ".($callNumber!==''?$callNumber:'Not available from Alma')."\nCase reference: {$ref}\n\n";
     if($responseUrl!==''){
-        $body.="Report search progress or result (no account needed):\n{$responseUrl}\n\n";
-        $body.="Open the link and request a verification code sent to this mailbox. The link is for this case only and expires in 30 days or when the case closes.\n\n";
+        $body.="How to send an update (no account needed)\n";
+        $body.="1. Save this email. Use its link whenever you need to return to this case record:\n{$responseUrl}\n";
+        $body.="2. Open the link and select ‘Email a verification code.’ We will send a six-digit code to this mailbox.\n";
+        $body.="3. Enter the code on the page in the same browser and select ‘Verify code’ to confirm access to this work email. The code expires after 10 minutes; request another if needed.\n";
+        $body.="4. Choose Searching, Found, or Not found, add an optional note, and submit. You can return later using this saved email to send another update.\n\n";
+        $body.="The response link expires in 30 days or when the case closes, whichever happens first. Please do not include patron information in your note.\n\n";
     }else{
-        $body.="The online response form is unavailable for this request. Please reply to this email with your result and the case reference.\n\n";
+        $body.="The online response form is unavailable for this request. Please reply to this email with Searching, Found, or Not found, the case reference, and any helpful search note. Please do not include patron information.\n\n";
     }
-    $body.="If you need help, reply to this email. Please do not include any patron information.";
+    $body.="If you need help, reply to this email.";
     return [$subject,$body];
+}
+
+/** Read the current call number from Alma for partner-facing case details. */
+function partner_handoff_item_call_number(array $case): string {
+    static $cache=[];
+    $barcode=trim((string)($case['item_barcode']??''));
+    if($barcode==='')return '';
+    $key=strtolower(trim((string)($case['institution_slug']??'')).'|'.$barcode);
+    if(array_key_exists($key,$cache))return $cache[$key];
+    $lookup=alma_lookup_item((string)($case['institution_slug']??''),$barcode);
+    if(empty($lookup['ok']))return $cache[$key]='';
+    $hint=alma_search_hint($lookup,(string)($case['institution_name']??''),'',$barcode);
+    return $cache[$key]=trim((string)($hint['call_number']??''));
 }
 
 /** Side effect only of explicitly enabled search requests; one actionable message per saved mailbox. */
