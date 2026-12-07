@@ -85,10 +85,10 @@ function claim_render_preview(string $kind,array $plan,?array $case,string $retu
 }
 
 function claim_render_search_request_preview(array $case,string $returnPath,array $mailboxes,array $plan): never {
-    $post=['action'=>'partner_handoff_send','handoff_send_all'=>'1'];
+    $post=['action'=>'partner_handoff_send','handoff_step'=>(int)$plan['step']];
     $token=claim_preview_issue($_SESSION,(int)user()['id'],(int)$case['id'],$case,$plan,$post,time());
     render_start('Review search request');
-    echo '<section class="card"><p class="eyebrow">Search handoff</p><h1>Review search request</h1><p>No email has been sent yet.</p>';
+    echo '<section class="card"><p class="eyebrow">Search '.(int)$plan['step'].' handoff</p><h1>Review search request</h1><p>No email has been sent yet.</p>';
     echo '<dl><dt><strong>To</strong></dt><dd>'.h(implode(', ',$mailboxes)).'</dd><dt><strong>Subject</strong></dt><dd>'.h($plan['subject']).'</dd></dl>';
     echo '<h2>Email preview</h2><p>'.nl2br(h($plan['body'])).'</p>';
     echo '<h2>What happens next</h2><p>Each address receives its own response link and must verify access to that email inbox with a code before submitting updates. Recipients can report Searching, Found, or Not found; responses appear on this case and in Search team results. Sending the request does not write to Alma, notify the patron, or close the case.</p>';
