@@ -2,6 +2,7 @@
 require __DIR__.'/src/bootstrap.php';
 require_once __DIR__.'/src/claims-worklist.php';
 require_once __DIR__.'/src/claim-next-action.php';
+require_once __DIR__.'/src/alma-search-hint.php';
 require_once __DIR__.'/src/claim-duplicates.php';
 
 $queueReturn=claims_queue_return_path($_GET['return']??null);
@@ -446,6 +447,7 @@ if(!$case){
     $events=db()->prepare('SELECT e.*,u.display_name FROM case_events e LEFT JOIN users u ON u.id=e.actor_user_id WHERE e.case_id=? ORDER BY e.created_at DESC');$events->execute([$id]);$history=$events->fetchAll();$staffq=db()->prepare("SELECT u.id,u.display_name,i.name institution_name FROM users u JOIN institutions i ON i.id=u.institution_id WHERE u.active=1 AND i.active=1 ORDER BY CASE WHEN LOWER(i.name)='scf' THEN 'WRLC' ELSE i.name END,SUBSTRING_INDEX(TRIM(u.display_name),' ',-1),u.display_name");$staffq->execute();$staff=$staffq->fetchAll();$finalSearch=search_final_number($case);$visibleSteps=$case['stage']==='closed'?$finalSearch:4;
     echo '<div class="page-title case-page-title"><div class="case-heading"><p class="eyebrow">'.h($case['institution_name']).' · '.h($case['item_barcode']).'</p><h1>'.h($case['item_title']).'</h1><p class="muted">'.h($case['patron_name']).' · '.h($case['patron_primary_id']).'</p><p id="live-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p></div><div class="page-actions"><a href="'.h($queueReturn).'">← Queue</a>';if(can_manage_all_submissions())echo '<form method="post" class="delete-top" onsubmit="return confirm(\'Permanently delete case '.h($case['public_id']).'?\');"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="delete"><input type="hidden" name="confirm_delete" value="DELETE"><button class="danger">Delete case</button></form>';echo '</div></div>';
     echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=20261207"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207">';
+    if(can_edit()&&$case['stage']!=='closed'){echo '<link rel="stylesheet" href="assets/alma-search-hint.css?v=20261207">';echo render_alma_search_hint();}
     echo render_claim_next_action($case,$queueReturn,($_GET['saved']??'')==='search');
     echo render_case_receipts($case);
     if(can_view_patron_account($case))echo '<section class="card patron-account"><h2>Patron account</h2><details id="patron-account-details" data-case-id="'.$id.'" data-url="patron-account.php?id='.$id.'"><summary>View patron account summary</summary><p class="muted account-info-status">Patron details and notes will load from Alma when expanded.</p><div class="account-info-data"></div></details></section>';
@@ -512,22 +514,7 @@ echo '<script>
  setPartnerRequirement();
 })();
 </script>';
-if($case&&can_edit())echo '<script>
-(()=>{
- const line=document.getElementById("live-alma-item-status");if(!line)return;
- const renderDate=value=>{if(!value)return "";const date=new Date(value);return Number.isNaN(date.getTime())?value:date.toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"});};
- fetch("case-live-item-status.php?id='.$id.'",{credentials:"same-origin",headers:{Accept:"application/json"}}).then(async response=>{const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||"Unable to check the item in Alma.");return result.data;}).then(status=>{
-  line.classList.remove("muted","checked-in","checked-out","checked-out-other-patron","missing");
-  line.replaceChildren();const normalizedState=String(status.state||"unknown").replace(/_/g,"-");const mark=document.createElement("span");mark.className="alma-status-dot "+normalizedState;mark.setAttribute("aria-hidden","true");line.append(mark);
-  let label=status.label||status.message||"Status unavailable";
-  if(status.state==="checked_in"&&status.checkin_date)label+=" · "+renderDate(status.checkin_date);
-  if(status.state==="checked_out_other_patron"&&status.other_patron){const details=[status.other_patron.barcode_or_id?"Patron barcode/ID: "+status.other_patron.barcode_or_id:"",status.other_patron.institution?"Institution: "+status.other_patron.institution:""].filter(Boolean);if(details.length)label+=" · "+details.join(" · ");}
-  line.append(document.createTextNode("Live Alma item check · "+label));
-  if(["checked_in","checked_out","checked_out_other_patron","missing"].includes(status.state))line.classList.add(normalizedState);
-  else line.classList.add("muted");
- }).catch(error=>{line.classList.add("muted");line.replaceChildren();const mark=document.createElement("span");mark.className="alma-status-dot unknown";mark.setAttribute("aria-hidden","true");line.append(mark,document.createTextNode("Live Alma item check · "+(error.message||"Unable to verify item status.")));});
-})();
-</script>';
+if($case&&can_edit())echo '<script src="assets/alma-search-hint.js?v=20261207" data-status-url="case-live-item-status.php?id='.$id.'" defer></script>';
 if($case&&can_edit())echo '<script>
 (()=>{
  const line=document.getElementById("case-item-status");if(!line)return;

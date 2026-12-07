@@ -44,6 +44,8 @@ Partner Library matching uses the returned item-owning member first for CLS, the
 
 The queue starts with actionable cases and includes My cases, Due now, Waiting on partner, and Unassigned. Search by case number, barcode, or item title. Case links preserve the queue view, and the case offers the current search action, optional search-location notes, and a Next due case shortcut after saving. The existing Alma check still applies before closing a case as found. An exact barcode match blocks a duplicate active case within the same institution; a prior case for the same patron and barcode can be reviewed or explicitly treated as a separate new claim.
 
+Active staff cases also show **Where to look next**, a read-only Alma lookup with the item's owning library, shelving information, call number, and a search cue based on the process status. Shelving data is not a live position or proof of a physical return. Missing fields remain unknown; the public case links do not receive this card or its data.
+
 **Existing installations:** before enabling action receipts, apply `migrations/2026-12-07-case-action-receipts.sql` to the Claims Tracker database using your normal migration account. A fresh installation already includes this table in `schema.sql`. Receipts are prospective and do not replay old notices. A case save, Alma note verification, and mail-server handoff are separate outcomes. Retry targets only a known failed operation while its context is still current. A mail handoff is not delivery confirmation. For an interrupted or unknown outcome, verify the destination before doing anything manually. Treat retained failed retry data as case data under the institution's retention policy.
 
 ## User accounts
