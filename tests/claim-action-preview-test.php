@@ -8,7 +8,7 @@ function expect_preview(bool $pass,string $label):void {if(!$pass)throw new Runt
 putenv('ALMA_ENABLE_NOTE_UPDATES=false');
 $c=['id'=>7,'item_title'=>'Fixture','patron_email'=>'patron@example.invalid','patron_notice_channel'=>'email','partner_notify_email'=>1,'partner_email'=>'Partner@example.invalid, partner@example.invalid, second@example.invalid'];
 $open=claim_preview_plan('open',$c,['email'=>'operator@example.invalid']);
-expect_preview($open['targets']===['Patron'=>'patron@example.invalid','Partner library'=>'Partner@example.invalid, second@example.invalid','Assigned staff'=>'operator@example.invalid'],'Recipients and dedup match live dispatch');
+expect_preview($open['targets']===['Patron'=>'patron@example.invalid','Search team'=>'Partner@example.invalid, second@example.invalid','Assigned staff'=>'operator@example.invalid'],'Recipients and dedup match live dispatch');
 expect_preview(str_contains($open['alma'],'disabled'),'Disabled note setting is respected');
 putenv('ALMA_ENABLE_NOTE_UPDATES=true');
 expect_preview(str_contains(claim_preview_plan('close_found',$c)['alma'],'two internal notes'),'Close plan lists both notes');

@@ -13,7 +13,7 @@ function claim_preview_targets(array $case, ?array $assignee=null): array {
     $staffAddress=trim((string)($assignee['email']??''));
     return [
         'Patron'=>$patronEnabled?$display($patronAddress):'Email turned off',
-        'Partner library'=>$partnerEnabled?($partners?implode(', ',array_map($display,$partners)):'No email address on file'):'Email turned off',
+        'Search team'=>$partnerEnabled?($partners?implode(', ',array_map($display,$partners)):'No email address on file'):'Email turned off',
     ]+($assignee!==null?['Assigned staff'=>$display($staffAddress)]:[]);
 }
 
