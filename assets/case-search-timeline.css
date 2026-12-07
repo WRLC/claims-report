@@ -91,3 +91,18 @@
 .case-step-handoff#partner-handoff .partner-settings-form small { line-height:1.45; }
 .case-step-handoff#partner-handoff .partner-settings-form + .actions { margin-top:1rem; }
 .case-step-handoff#partner-handoff .partner-settings-form + .actions + p { margin-top:.85rem; }
+
+/* Distinguish a new partner search from recording the local result. */
+:is(.claim-request-search, .case-step-status) button[value="partner_handoff_send"] {
+  background: #6b21a8;
+  border-color: #6b21a8;
+  color: #fff;
+}
+:is(.claim-request-search, .case-step-status) button[value="partner_handoff_send"]:hover {
+  background: #581c87;
+  border-color: #581c87;
+}
+:is(.claim-request-search, .case-step-status) button[value="partner_handoff_send"]:focus-visible {
+  outline: 3px solid #8b5cf6;
+  outline-offset: 2px;
+}
