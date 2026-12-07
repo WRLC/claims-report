@@ -1,0 +1,17 @@
+.case-receipts .receipt-list {
+  display: grid;
+  gap: .55rem;
+  list-style: none;
+  margin-block: .75rem 0;
+  padding-inline-start: 0;
+}
+.case-receipts .receipt-list > li {
+  border-inline-start: .2rem solid currentColor;
+  padding: .45rem .7rem;
+  overflow-wrap: anywhere;
+}
+.case-receipts .receipt-failed,
+.case-receipts .receipt-unknown,
+.case-receipts .receipt-processing { border-inline-start-color: #a45e15; }
+.case-receipts .receipt-succeeded { border-inline-start-color: #238356; }
+.case-receipts .receipt-list form { margin-block-start: .4rem; }

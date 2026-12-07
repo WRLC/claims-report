@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/action-receipts.php';
 $claimsEnvFile='/etc/claims-report/claims-report.env';
 if(is_readable($claimsEnvFile)){
  foreach(file($claimsEnvFile,FILE_IGNORE_NEW_LINES)?:[] as $line){
@@ -358,7 +359,8 @@ function alma_lookup_loan(string $patronId,string $barcode,string $preferredMemb
  foreach($loans as $loan)if(strcasecmp((string)($loan['item_barcode']??''),trim($barcode))===0)return $loan;
  return null;
 }
-function alma_append_claim_note(array $case,string $note): array {
+function alma_append_claim_note(array $case,string $note): array { return case_receipt_alma_note($case,$note); }
+function alma_append_claim_note_untracked(array $case,string $note): array {
  if(!filter_var(envv('ALMA_ENABLE_NOTE_UPDATES','false'),FILTER_VALIDATE_BOOLEAN))return ['ok'=>false,'skipped'=>true,'error'=>'Alma note updates are disabled by configuration.'];
  $note=mb_substr($note,0,2000);$path='/users/'.rawurlencode((string)$case['patron_primary_id']).'?user_id_type=all_unique&view=full&expand=none';$slug=(string)$case['institution_slug'];
  $got=alma_request($slug,$path);if(!$got['ok']||!is_array($got['data']))return ['ok'=>false,'error'=>'Could not read the full Alma user record before updating the note: '.($got['error']??'unknown API error')];
@@ -397,10 +399,9 @@ function app_mail(string $recipient,string $subject,string $body,array $headers=
 function notify_case(array $c,string $template,string $subject,string $body,?string $email=null): array {
  $channel=str_starts_with($template,'partner_')?'partner':email_only_preference($c);if($channel==='none')return [];
  if($channel==='partner'&&(int)($c['partner_notify_email']??0)!==1)return [];
- $to=$channel==='partner'?$c['partner_email']:($email?:$c['patron_email']);if(!$to)return [];
- $permalink=partner_share_url((int)($c['id']??0));if($permalink!=='')$body.="\n\nThis permalink is for tracking purposes. No account is needed to view the case:\n{$permalink}";
- $recipients=$channel==='partner'?email_addresses((string)$to):[(string)$to];$results=[];
- foreach($recipients as $recipient){$ok=filter_var($recipient,FILTER_VALIDATE_EMAIL)&&app_mail($recipient,$subject,$body);$results[]=save_notification((int)$c['id'],'email',$recipient,$template,$ok,$ok?'':'mail() rejected the message or the address is invalid.');}
+ $to=$channel==='partner'?$c['partner_email']:($email?:$c['patron_email']);if(!trim((string)$to)){case_receipt_missing_recipient($c,$template);return [];}
+ $recipients=$channel==='partner'?email_addresses((string)$to):[(string)$to];$results=[];$seen=[];
+ foreach($recipients as $recipient){$address=strtolower($recipient);if(isset($seen[$address]))continue;$seen[$address]=true;$results[]=case_receipt_email($c,$template,$recipient,$subject,$body);}
  return $results;
 }
 function partner_notification_body(array $case,string $reason,?string $partnerLink=null,string $caseEvent='updated',?array $staff=null): string {
@@ -434,11 +435,9 @@ function notify_partner_update(array $case,string $subject,string $message,strin
 }
 function notify_case_assignee(array $case,array $assignee): array {
  $to=trim((string)($assignee['email']??''));
- if(!filter_var($to,FILTER_VALIDATE_EMAIL))return save_notification((int)$case['id'],'email',$to?:'(missing email)','staff_assignment',false,'Assigned staff account has no valid email address.');
  $url=app_url().'/case.php?id='.(int)$case['id'];
  $body="Hello {$assignee['display_name']},\n\nA Claims Returned case has been assigned to you.\n\nCase: {$case['public_id']}\nPatron: {$case['patron_name']} ({$case['patron_primary_id']})\nItem: {$case['item_title']}\nBarcode: ".($case['item_barcode']?:'Not available')."\nNext search date: ".($case['next_action_at']?:'Not set')."\n\nView the case: {$url}";
- $ok=app_mail($to,'Claims Returned case assigned: '.$case['item_title'],$body);
- return save_notification((int)$case['id'],'email',$to,'staff_assignment',$ok,$ok?'':'mail() rejected the message.');
+ return case_receipt_email($case,'staff_assignment',$to,'Claims Returned case assigned: '.$case['item_title'],$body,false);
 }
 function send_password_reset_link(string $email): bool {
  $q=db()->prepare('SELECT id,email,display_name FROM users WHERE email=? AND active=1 LIMIT 1');$q->execute([strtolower(trim($email))]);$account=$q->fetch();
