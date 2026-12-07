@@ -19,16 +19,20 @@ function claim_preview_targets(array $case, ?array $assignee=null): array {
 
 function claim_preview_plan(string $kind,array $case,?array $assignee=null): array {
     $notesEnabled=filter_var(envv('ALMA_ENABLE_NOTE_UPDATES','false'),FILTER_VALIDATE_BOOLEAN);
+    $partnerEmailEnabled=(int)($case['partner_notify_email']??0)===1&&trim((string)($case['partner_email']??''))!=='';
+    $targets=claim_preview_targets($case,$assignee);
+    if($kind==='open'&&$partnerEmailEnabled)$targets['Search team']='Saved for the case page; no request email is sent during case creation.';
     return [
         'item'=>(string)($case['item_title']??''),
-        'targets'=>claim_preview_targets($case,$assignee),
+        'targets'=>$targets,
         'alma'=>match(true){
             $kind==='reopen'=>'No new Alma note is written when a case is reopened.',
             !$notesEnabled=>'No Alma note will be written. Alma note updates are disabled.',
             $kind==='open'=>'The tracker will try to add one internal note about opening the case.',
             default=>'The tracker will try to add two internal notes: the search or resolution notes, and the closure outcome.',
         },
-        'search_request'=>in_array($kind,['open','reopen'],true)&&(int)($case['partner_notify_email']??0)===1&&trim((string)($case['partner_email']??''))!=='',
+        'search_request'=>$kind==='open'&&$partnerEmailEnabled,
+        'partner_reopen_notice'=>$kind==='reopen'&&$partnerEmailEnabled,
         'note_type'=>$notesEnabled&&$kind!=='reopen'?envv('ALMA_CLAIMS_NOTE_TYPE','OTHER'):'',
     ];
 }
@@ -76,7 +80,8 @@ function claim_render_preview(string $kind,array $plan,?array $case,string $retu
         echo '<div><dt><strong>'.h($role).'</strong></dt><dd>'.h($destination).'</dd></div>';
     }
     echo '</dl>';
-    if(!empty($plan['search_request']))echo '<h2>Search request</h2><p>Confirming will email the search team an action request for this item. They can report Searching, Found, or Not found using a case-specific link after verifying their mailbox. If the response form is unavailable, the email will ask them to reply.</p>';
+    if(!empty($plan['search_request']))echo '<h2>Search request</h2><p>No search request will be sent during case creation. After the case is created, review the current search step and send the request from the case page when you are ready.</p>';
+    if(!empty($plan['partner_reopen_notice']))echo '<h2>Partner notification</h2><p>The partner will be told that the case has reopened. No search request will be sent; they will be contacted if their assistance is needed.</p>';
     if(isset($plan['outcome']))echo '<h2>Case outcome</h2><p>'.h($plan['outcome']).'</p>';
     if(!empty($plan['partner_notes']))echo '<p>The partner email will include the search notes you entered.</p>';
     echo '<h2>What will change in Alma</h2><p>'.h($plan['alma']).'</p><p class="muted">The tracker will not check in the item or change charges.</p>';
@@ -92,6 +97,6 @@ function claim_render_search_request_preview(array $case,string $returnPath,arra
     echo '<dl><dt><strong>To</strong></dt><dd>'.h(implode(', ',$mailboxes)).'</dd><dt><strong>Subject</strong></dt><dd>'.h($plan['subject']).'</dd></dl>';
     echo '<h2>Email preview</h2><p>'.nl2br(h($plan['body'])).'</p>';
     echo '<h2>What happens next</h2><p>Each address receives its own response link and must verify access to that email inbox with a code before submitting updates. Recipients can report Searching, Found, or Not found; responses appear on this case and in Search team results. Sending the request does not write to Alma, notify the patron, or close the case.</p>';
-    echo '<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="preview_token" value="'.h($token).'"><div class="actions"><button name="action" value="confirm_case_preview">Send search request</button><button class="secondary" name="action" value="cancel_case_preview">Cancel</button></div></form></section>';
+    echo '<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="preview_token" value="'.h($token).'"><div class="actions"><button name="action" value="confirm_case_preview">Review and Submit Request</button><button class="secondary" name="action" value="cancel_case_preview">Cancel</button></div></form></section>';
     render_end();exit;
 }

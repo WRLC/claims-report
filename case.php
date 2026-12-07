@@ -236,10 +236,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $patronId=trim((string)($_POST['patron_primary_id']??''));$patronName=trim((string)($_POST['patron_name']??''));$title=trim((string)($_POST['item_title']??''));$loan=(string)($_POST['loan_type']??'local');$channel=isset($_POST['patron_notice_email'])?'email':'none';$partnerName=trim((string)($_POST['partner_name']??''));$partnerEmail=trim((string)($_POST['partner_email']??''));$partnerNotify=isset($_POST['partner_notify_email']);
         if(!$patronId||!$patronName||!$title||!in_array($loan,['local','CLS','P2P','ILL'],true)||!valid_email_list($partnerEmail)||($partnerNotify&&$partnerEmail==='')){flash('Enter the patron ID, name, item title, and valid workflow options. Enter valid partner email addresses separated by commas; at least one is required when partner notifications are enabled.','error');redirect('case.php');}
         if($loan==='CLS'&&!valid_cls_partner_library($partnerName)){flash('Choose a partner library institution for CLS cases.','error');redirect('case.php');}
-        $trackerSettings=isset($_POST['tracker_settings']);
-        $trackerStep=(int)($_POST['tracker_settings']??0);
-        if($trackerSettings&&(!partner_handoff_can_manage($case)||!$trackerStep||$trackerStep!==case_search_request_step($case)||$case['stage']==='closed')){http_response_code(403);exit('Access denied.');}
-        $assign=$trackerSettings?(int)($case['assigned_to']??0):(int)($_POST['assigned_to']??0);$assignedStaff=null;
+        $assign=(int)($_POST['assigned_to']??0);$assignedStaff=null;
         if($assign){$assigneeQuery=db()->prepare('SELECT u.id,u.email,u.display_name,i.name institution_name FROM users u JOIN institutions i ON i.id=u.institution_id WHERE u.id=? AND u.active=1 AND i.active=1');$assigneeQuery->execute([$assign]);$assignedStaff=$assigneeQuery->fetch()?:null;if(!$assignedStaff){flash('Choose an active staff account.','error');redirect('case.php');}}
         $barcode=trim((string)($_POST['item_barcode']??''));
         $formToken=is_string($_POST['_claim_intake_form']??null)?$_POST['_claim_intake_form']:'';
@@ -257,7 +254,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         }
         $openPlan=claim_preview_plan('open',['item_title'=>$title,'patron_email'=>trim((string)($_POST['patron_email']??'')),'patron_notice_channel'=>$channel,'partner_email'=>$partnerEmail,'partner_notify_email'=>$partnerNotify?1:0],$assignedStaff);
         if(!$casePreview||!hash_equals($casePreview['plan'],claim_preview_fingerprint($openPlan)))claim_render_preview('open',$openPlan,null,$queueReturn);
-        $public=strtoupper(bin2hex(random_bytes(6)));$ptoken=$partnerNotify&&$partnerEmail!==''?bin2hex(random_bytes(32)):null;$pstatus=$loan==='local'?'not_required':'requested';$search1Due=date('Y-m-d',strtotime('+1 week'));$search2Due=date('Y-m-d',strtotime('+2 weeks'));$search3Due=date('Y-m-d',strtotime('+3 weeks'));$search4Due=date('Y-m-d',strtotime('+4 weeks'));$next=$search1Due;
+        $public=strtoupper(bin2hex(random_bytes(6)));$ptoken=null;$pstatus='not_required';$search1Due=date('Y-m-d',strtotime('+1 week'));$search2Due=date('Y-m-d',strtotime('+2 weeks'));$search3Due=date('Y-m-d',strtotime('+3 weeks'));$search4Due=date('Y-m-d',strtotime('+4 weeks'));$next=$search1Due;
         $insertColumns=['public_id','institution_id','created_by','assigned_to','patron_primary_id','patron_name','patron_email','item_barcode','item_mms_id','item_title','item_author','loan_type','partner_name','partner_email','partner_notify_email','partner_status','partner_requested_at','partner_token_hash','partner_token_expires_at','stage','search_1_due_at','search_2_due_at','search_3_due_at','search_4_due_at','next_action_at','opened_at','patron_notice_channel'];
         $insertValues=[$public,$institutionId,user()['id'],$assign?:null,$patronId,$patronName,trim((string)($_POST['patron_email']??'')),$barcode,trim((string)($_POST['item_mms_id']??'')),$title,trim((string)($_POST['item_author']??'')),$loan,$partnerName,$partnerEmail,$partnerNotify?1:0,$pstatus,$ptoken?gmdate('Y-m-d H:i:s'):null,$ptoken?hash('sha256',$ptoken):null,$ptoken?gmdate('Y-m-d H:i:s',strtotime('+90 days')):null,'search_1',$search1Due,$search2Due,$search3Due,$search4Due,$next,gmdate('Y-m-d H:i:s'),$channel];
         $creation=claim_intake_with_institution_lock(db(),$institutionId,static function(PDO $pdo) use($institutionId,$barcode,$patronId,$acknowledgedPrior,$insertColumns,$insertValues): array {
@@ -290,8 +287,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         event($newId,'created','Claims Returned case opened',['public_id'=>$public,'loan_type'=>$loan,'auto_classification_category'=>trim((string)($_POST['loan_classification_category']??'')),'auto_classification_status'=>trim((string)($_POST['loan_classification_status']??'')),'auto_classification_reason'=>trim((string)($_POST['loan_classification_reason']??'')),'alma_lending_identifier'=>trim((string)($_POST['alma_lending_identifier']??''))]);$case=case_by_id($newId);
         if($assignedStaff){event($newId,'assigned','Case initially assigned to '.$assignedStaff['display_name']);notify_case_assignee($case,$assignedStaff);}
         $openingText='Thank you for letting us know you’re having trouble locating this item. Your library has opened a Claims Returned search, and staff will search for it over the coming weeks. While the search is underway, please continue checking places where the item may be, such as your home or office. We’ll contact you when the search reaches its final outcome. We appreciate your patience.';$nr=alma_append_claim_note($case,patron_notice_text($case,$openingText));event($newId,'alma_note',$nr['ok']?'Added initial patron notification to Alma user notes':'Initial Alma note not updated',['ok'=>$nr['ok'],'skipped'=>$nr['skipped']??false,'error'=>$nr['error']??'']);notice_message($case,$openingText);
-        $searchNotice=$partnerNotify&&$partnerEmail?partner_handoff_notify_request($case):'';
-        flash('Case '.$public.' created.'.$searchNotice);redirect(claims_case_path($newId,$queueReturn));
+        flash('Case '.$public.' created. No search request was sent. Review the current search step on the case page to send one when ready.');redirect(claims_case_path($newId,$queueReturn));
     }elseif(in_array($action,['partner_handoff_send','partner_handoff_revoke','partner_handoff_staff_result'],true)){
         if(!$case||!partner_handoff_can_manage($case)){http_response_code(403);exit('Access denied.');}
         $step=(int)($_POST['handoff_step']??0);
@@ -354,10 +350,14 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if(!$expected||$expected!==$n||!in_array($status,['not_found','complete','partner_requested'],true)||($finalOnly&&$status==='partner_requested')||mb_strlen($note)>8000){
             flash('Choose a valid outcome for the current search step.','error');redirect($return);
         }
+        if(!$finalOnly&&$note===''&&search_status($case,$n)==='partner_requested'){
+            $note=(string)($case["search_{$n}_result"]??'');
+        }
+        $withdrawPartnerRequest=!$finalOnly&&search_status($case,$n)==='partner_requested'&&$status!=='partner_requested';
         $note=claims_search_note($note,$_POST['search_locations']??[]);
         $scope=case_search_request_step($case);
         $state=case_search_handoff_state($case,$scope?:$n,case_search_events(db(),$id));
-        if(($status==='partner_requested'&&$state['visible'])||!case_search_outcome_allowed($state,$status)){
+        if(($status==='partner_requested'&&$state['visible'])||(!$withdrawPartnerRequest&&!case_search_outcome_allowed($state,$status))){
             flash('Review the search team’s current response before changing the outcome.','error');redirect($return);
         }
         if($status==='partner_requested'){
@@ -397,7 +397,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $fresh=case_by_id($id);
         $fingerprint=$isFinal?$casePreview['fingerprint']:claim_preview_fingerprint($case);
         $freshState=$fresh?case_search_handoff_state($fresh,$scope?:$n,case_search_events(db(),$id)):null;
-        if(!$fresh||!hash_equals($fingerprint,claim_preview_fingerprint($fresh))||!case_search_outcome_allowed($freshState,$status)||($hold&&$freshState['visible'])){
+        if(!$fresh||!hash_equals($fingerprint,claim_preview_fingerprint($fresh))||(!$withdrawPartnerRequest&&!case_search_outcome_allowed($freshState,$status))||($hold&&$freshState['visible'])){
             db()->rollBack();flash('Case details changed. Review the current step again.','error');redirect($return);
         }
         if($finalOnly){
@@ -407,10 +407,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $q=db()->prepare("UPDATE claims_cases SET search_{$n}_at=COALESCE(search_{$n}_at,UTC_TIMESTAMP()),search_{$n}_by=?,search_{$n}_result=?,search_{$n}_status=?,stage=?,resolution=?,resolution_note=?,closed_at=?,next_action_at=? WHERE id=? AND institution_id=?");
             $q->execute([user()['id'],$note,$status,$nextStage,$resolution,$isFinal?$note:null,$closed,$next,$id,(int)$case['institution_id']]);
         }
-        if($isFinal||(!$hold&&$freshState['visible'])){
+        if($isFinal||$withdrawPartnerRequest||(!$hold&&$freshState['visible'])){
             partner_handoff_revoke($id);
-            if(!$isFinal)db()->prepare("UPDATE claims_cases SET partner_status='not_required',partner_requested_at=NULL,partner_completed_at=NULL WHERE id=?")->execute([$id]);
+            if($withdrawPartnerRequest||!$isFinal)db()->prepare("UPDATE claims_cases SET partner_status='not_required',partner_requested_at=NULL,partner_completed_at=NULL WHERE id=?")->execute([$id]);
         }
+        if($withdrawPartnerRequest)event($id,'partner_handoff_revoked','Partner search request withdrawn by case owner.',['search_step'=>$n,'reason'=>'outcome_changed']);
         $eventOutcome=match($status){'complete'=>'item found','not_found'=>'item not found',default=>'partner search requested'};
         event($id,$finalOnly?'resolution':'search_'.$n,($finalOnly?'Resolution recorded':('Search '.$n.' updated')).': '.$eventOutcome,['note'=>$note,'previous_status'=>$oldStatus]);
         db()->commit();
@@ -424,11 +425,15 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $partnerUpdate=($finalOnly?"Resolution update: ":"Search {$n} update: ").$statusSummary.'.';
         if($note!=='')$partnerUpdate.="\nStaff notes: {$note}";
         if($isFinal)$partnerUpdate.="\nCase outcome: ".($resolution==='complete'?'item found':'item not found').'.';
-        if($isFinal&&case_has_partner_correspondence($case))notify_partner_case_closed($case);
+        if($withdrawPartnerRequest){
+            $withdrawal='The partner search request for this case has been withdrawn. No further action is required from your team at this time.';
+            if($isFinal)$withdrawal.=' The case is now closed with outcome: '.($resolution==='complete'?'item found':'item not found').'.';
+            notify_partner_request_withdrawn($case,$withdrawal);
+        }elseif($isFinal&&case_has_partner_correspondence($case))notify_partner_case_closed($case);
         else notify_partner_update($case,'Partner search update: '.$case['item_title'],$partnerUpdate);
         if($status==='complete'){$closedText=match($closureCheckin['state']??'unknown'){'checked_in'=>'Good news—we found your item, and Alma now shows it as checked in. Your account has been updated. Thank you for your patience while we looked into this.','checked_out'=>'Good news—we found your item. Alma still shows it as checked out to your account, so it may not yet be reflected as returned. Please contact your library so staff can confirm its return and help update your account.','checked_out_other_patron'=>'Good news—we found your item. Alma shows it is currently checked out to a different patron. Please contact your library if you have questions.','not_confirmed'=>'Good news—we found your item. Alma does not currently confirm that it has been checked in. Please contact your library if your account still shows a charge or if you have questions.','unknown'=>'Good news—we found your item. We could not confirm its check-in status in Alma, so please contact your library if your account still shows a charge or if you have questions.',default=>'Good news—we found your item. Please contact your library if your account still shows a charge or if you have questions.'};$closedNote=alma_append_claim_note($case,patron_notice_text($case,$closedText));event($id,'alma_note',$closedNote['ok']?'Added case closure note to Alma':'Case closure note not added to Alma',['ok'=>$closedNote['ok'],'already_present'=>$closedNote['already_present']??false,'skipped'=>$closedNote['skipped']??false,'error'=>$closedNote['error']??'']);notice_message($case,$closedText);}elseif($isFinal){$closedText='Thank you for your patience while we searched for your item. Unfortunately, we were unable to locate it. Any applicable lost-item replacement charges remain in place. If you think this result is incorrect or have questions, please contact your library—we are happy to help.';$closedNote=alma_append_claim_note($case,patron_notice_text($case,$closedText));event($id,'alma_note',$closedNote['ok']?'Added case closure note to Alma':'Case closure note not added to Alma',['ok'=>$closedNote['ok'],'already_present'=>$closedNote['already_present']??false,'skipped'=>$closedNote['skipped']??false,'error'=>$closedNote['error']??'']);notice_message($case,$closedText);}
         flash($isFinal?'Case completed.':'Search '.$n.' saved.');
-        redirect(claims_case_path($id,$queueReturn,['saved'=>'search']));
+        redirect(claims_case_path($id,$queueReturn,$withdrawPartnerRequest?['saved'=>'search','search'=>$n]:['saved'=>'search']));
     }elseif($action==='reopen'){
         if(!$case||!can_edit()){http_response_code(403);exit('Access denied.');}
         if($case['stage']!=='closed'){flash('This case is already open.');redirect(claims_case_path($id,$queueReturn));}
@@ -473,6 +478,55 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if(!$case||!can_manage_all_submissions()){http_response_code(403);exit('Access denied.');}
         if((string)($_POST['confirm_delete']??'')!=='DELETE'){flash('Type DELETE to confirm case removal.','error');redirect('case.php?id='.$id);}
         $q=db()->prepare('DELETE FROM claims_cases WHERE id=?');$q->execute([$id]);flash('Case '.$case['public_id'].' was deleted.');redirect('index.php');
+    }elseif($action==='update'&&array_key_exists('tracker_settings',$_POST)){
+        if(!$case||!partner_handoff_can_manage($case)){http_response_code(403);exit('Access denied.');}
+        $step=(int)($_POST['tracker_settings']??0);
+        $pdo=db();
+        $pdo->beginTransaction();
+        try {
+            $fresh=partner_handoff_locked_case($pdo,$id);
+            if(!$fresh||!partner_handoff_can_manage($fresh)){
+                $pdo->rollBack();http_response_code(403);exit('Access denied.');
+            }
+            if($step<1||$step>4||$step!==case_search_request_step($fresh)||$fresh['stage']==='closed'){
+                $pdo->rollBack();
+                flash('The search step changed. Open the current tracker before updating its contact.','error');
+                redirect(claims_case_path($id,$queueReturn).'#search-steps');
+            }
+            $back=claims_case_path($id,$queueReturn,['search'=>$step]).case_search_anchor($step);
+            $loanType=(string)($_POST['loan_type']??$fresh['loan_type']);
+            $partnerName=trim((string)($_POST['partner_name']??$fresh['partner_name']??''));
+            $partnerEmail=trim((string)($_POST['partner_email']??$fresh['partner_email']??''));
+            $partnerNotify=array_key_exists('partner_notify_email_present',$_POST)?isset($_POST['partner_notify_email']):(bool)$fresh['partner_notify_email'];
+            if($loanType==='local'&&$fresh['loan_type']!=='local'&&$partnerEmail===trim((string)($fresh['partner_email']??''))){
+                $partnerName='';$partnerEmail='';$partnerNotify=false;
+            }
+            $problem=match(true){
+                !in_array($loanType,['local','CLS','P2P','ILL'],true)=>'Choose a valid case type.',
+                $loanType==='CLS'&&!valid_cls_partner_library($partnerName)=>'Choose a partner library institution for CLS cases.',
+                !valid_email_list($partnerEmail)=>'Enter valid search team email addresses separated by commas.',
+                $partnerNotify&&$partnerEmail===''=>'Enter a search team email address or turn off search team notifications.',
+                default=>'',
+            };
+            if($problem!==''){
+                $pdo->rollBack();flash($problem,'error');redirect($back);
+            }
+            $changed=$loanType!==$fresh['loan_type']||$partnerName!==($fresh['partner_name']??'')||
+                $partnerEmail!==trim((string)($fresh['partner_email']??''))||$partnerNotify!==(bool)$fresh['partner_notify_email'];
+            if($changed){
+                // Contact settings never write the assignee, stage, or due dates.
+                $q=$pdo->prepare('UPDATE claims_cases SET loan_type=?,partner_name=?,partner_email=?,partner_notify_email=? WHERE id=? AND institution_id=?');
+                $q->execute([$loanType,$partnerName,$partnerEmail?:null,$partnerNotify?1:0,$id,(int)$fresh['institution_id']]);
+                partner_handoff_revoke($id);
+                event($id,'case_updated','Search team contact settings updated.',['search_step'=>$step,'loan_type'=>$loanType,'partner_notify_email'=>$partnerNotify]);
+            }
+            $pdo->commit();
+            flash($changed?'Search team settings saved. No email was sent.':'Search team settings are unchanged. No email was sent.');
+            redirect($back);
+        }catch(Throwable $e){
+            if($pdo->inTransaction())$pdo->rollBack();
+            throw $e;
+        }
     }elseif($action==='update'){
         if(!$case||!can_edit()){http_response_code(403);exit('Access denied.');}
         $assign=(int)($_POST['assigned_to']??0);
@@ -505,7 +559,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $searchNotice='';
         if($partnerNotify&&$partnerEmail&&$updatedCase['stage']!=='closed'&&($partnerEmailChanged||$loanType!==$case['loan_type']||!(bool)($case['partner_notify_email']??false))){
             $searchNotice=' Search team settings saved. Review the request in Search handoff before sending.';
-        }elseif(!$trackerSettings&&$partnerNotify&&$partnerEmail){
+        }elseif($partnerNotify&&$partnerEmail){
             $details=[];
             if($assignmentChanged)$details[]='The staff contact for this Claims Returned case changed.';
             if($partnerEmailChanged)$details[]='The partner email recipient list was changed. This message confirms the saved search request.';
@@ -514,7 +568,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if(!$details)$details[]='Assignment details were saved.';
             notify_partner_update($updatedCase,'Claims Returned case update: '.$updatedCase['item_title'],implode("\n",$details));
         }
-        flash('Case updated.'.$searchNotice);redirect(claims_case_path($id,$queueReturn,$trackerSettings?['search'=>$trackerStep]:[]).($trackerSettings?case_search_anchor($trackerStep):''));
+        flash('Case updated.'.$searchNotice);redirect(claims_case_path($id,$queueReturn));
     }elseif($action==='update_contact'){
         if(!$case||!can_edit()){http_response_code(403);exit('Access denied.');}
         $email=trim((string)($_POST['patron_email']??''));$channel=isset($_POST['patron_notice_email'])?'email':'none';
@@ -541,7 +595,7 @@ $caseTypeOptions='';if($case){foreach(['local'=>'Local','CLS'=>'CLS','P2P'=>'P2P
 $createLoanValue=(string)($_POST['loan_type']??'local');if(!$restoreIntake&&$selectedItem&&(!$loanClassification||$loanClassification['status']!=='confirmed'))$createLoanValue='';
 $createTypeField='<label>Case type<select name="loan_type" class="case-type-select case-type-'.case_type_key($createLoanValue).'" data-case-type-select>';if($createLoanValue==='')$createTypeField.='<option value="" selected>Select a case type</option>';foreach(['local'=>'Local','CLS'=>'CLS','P2P'=>'P2P','ILL'=>'ILL'] as $value=>$label)$createTypeField.='<option value="'.h($value).'"'.($createLoanValue===$value?' selected':'').'>'.h($label).'</option>';$createTypeField.='</select></label>';
 $createPartnerEmail=trim((string)($_POST['partner_email']??''));if(!array_key_exists('partner_email',$_POST))$createPartnerEmail=resource_sharing_contact_email((string)($_POST['partner_name']??''),$createLoanValue);$partnerNotifyDefault=$restoreIntake?isset($_POST['partner_notify_email']):($createLoanValue!==''&&$createLoanValue!=='local'&&$createPartnerEmail!=='');$createPartnerEmailAuto=($_POST['action']??'')==='select_item'?$createPartnerEmail:'';
-$createPartnerFields=partner_institution_field((string)($_POST['partner_name']??''),false,$createLoanValue==='CLS').'<label>Search team email<input id="partner-email-field" type="text" inputmode="email" name="partner_email" value="'.h($createPartnerEmail).'" data-auto-partner-email="'.h($createPartnerEmailAuto).'"><small class="muted">For Local cases, use your library’s search team. Otherwise, use the lending library. Separate multiple work addresses with commas.</small></label><label class="checkbox-label"><input type="checkbox" name="partner_notify_email" value="1"'.($partnerNotifyDefault?' checked':'').'> Email the search team a request after confirmation</label>';
+$createPartnerFields=partner_institution_field((string)($_POST['partner_name']??''),false,$createLoanValue==='CLS').'<label>Search team email<input id="partner-email-field" type="text" inputmode="email" name="partner_email" value="'.h($createPartnerEmail).'" data-auto-partner-email="'.h($createPartnerEmailAuto).'"><small class="muted">For Local cases, use your library’s search team. Otherwise, use the lending library. Separate multiple work addresses with commas.</small></label><label class="checkbox-label"><input type="checkbox" name="partner_notify_email" value="1"'.($partnerNotifyDefault?' checked':'').'> Enable search team email notifications. To send a search request, use the case management page.</label>';
 if($selectedItem&&$loanClassification){$hint='';if($loanClassification['status']==='confirmed')$hint='Alma classified this loan as '.strtoupper((string)$loanClassification['category']).'. '.$loanClassification['reason'];else $hint='Alma could not confirm the case type. Choose it manually. '.$loanClassification['reason'];if($loanClassification['category']!=='local'&&!empty($loanClassification['lending_identifier'])&&!$loanClassification['partner_matched'])$hint.=' Alma lending identifier: '.$loanClassification['lending_identifier'].'.';$createPartnerFields.='<p class="muted loan-classification-hint">'.h($hint).'</p><input type="hidden" name="loan_classification_category" value="'.h($loanClassification['category']??'').'"><input type="hidden" name="loan_classification_status" value="'.h($loanClassification['status']).'"><input type="hidden" name="loan_classification_reason" value="'.h($loanClassification['reason']).'"><input type="hidden" name="alma_lending_identifier" value="'.h($loanClassification['lending_identifier']).'">';}
 $customPatronNoteForm='';
 if($case&&can_edit())$customPatronNoteForm='<form method="post" class="custom-patron-note-form"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="add_patron_note"><label>Add a custom note to Alma<textarea name="custom_patron_note" rows="4" maxlength="1100" required></textarea></label><p class="muted">The note will include the case number and item details. It is saved as an internal update; no email is sent.</p><button>Add note to Alma</button></form>';
@@ -632,8 +686,10 @@ if(!$case){
     }
     $scope=case_search_request_step($case);
     echo '<div class="page-title case-page-title"><div class="case-heading"><p class="eyebrow">'.h($case['institution_name']).' · '.h($case['item_barcode']).' · '.h(strtoupper((string)$case['loan_type'])).'</p><h1>'.h($case['item_title']).'</h1><p class="muted">'.h($case['patron_name']).' · '.h($case['patron_primary_id']).'</p><p id="live-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p></div><div class="page-actions"><a class="button secondary" href="'.h($queueReturn).'">← Queue</a>';if(can_manage_all_submissions())echo '<form method="post" class="delete-top" onsubmit="return confirm(\'Permanently delete case '.h($case['public_id']).'?\');"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="delete"><input type="hidden" name="confirm_delete" value="DELETE"><button class="danger">Delete case</button></form>';echo '</div></div>';
-    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=20261207"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=20261207">';
-    if(can_edit()&&$case['stage']!=='closed'){
+    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=20261207"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=20261207"><script src="assets/case-search-timeline.js?v=20261207" defer></script>';
+    if($case['stage']==='closed'){
+        echo render_claim_next_action($case,$queueReturn,($_GET['saved']??'')==='search');
+    }elseif(can_edit()){
         echo '<link rel="stylesheet" href="assets/alma-search-hint.css?v=20261207">';
         echo render_case_search_highlight($case,$scope,$scope?$states[$scope]:[],$queueReturn);
     }

@@ -31,6 +31,16 @@ function case_search_details(array $event): array {
     return is_array($details)?$details:[];
 }
 
+function case_search_status_tone(string $status): string {
+    return match($status){
+        'requested'=>'awaiting',
+        'in_progress'=>'searching',
+        'not_found'=>'not-found',
+        'complete'=>'found',
+        default=>'',
+    };
+}
+
 /** Never move explicitly scoped events to a different step. Older data keeps its case-level fallback. */
 function case_search_handoff_events(array $events,int $step,int $legacyStep): array {
     return array_values(array_filter($events,static function(array $event)use($step,$legacyStep):bool{
@@ -44,9 +54,9 @@ function case_search_handoff_events(array $events,int $step,int $legacyStep): ar
 function case_search_handoff_state(array $case,int $step,array $events,array $active=[],?int $legacyStep=null,bool $checkedLinks=false): array {
     $legacyStep??=case_search_legacy_step($case);
     $entries=case_search_handoff_events($events,$step,$legacyStep);
-    $latestResult=null;$latestSent=null;$revoked=false;$newRequest=false;
+    $latestResult=null;$latestSent=null;$revoked=false;$withdrawn=false;$newRequest=false;
     foreach($entries as $entry){
-        if($entry['event_type']==='partner_handoff_revoked'){$revoked=true;continue;}
+        if($entry['event_type']==='partner_handoff_revoked'){$revoked=true;$withdrawn=$withdrawn||(case_search_details($entry)['reason']??'')==='outcome_changed';continue;}
         if($entry['event_type']==='partner_handoff_sent'){
             $latestSent=$entry;
             break;
@@ -74,11 +84,11 @@ function case_search_handoff_state(array $case,int $step,array $events,array $ac
         'complete'=>['Found · Ready to verify','Verify the item and its check-in in Alma, then record Item found.'],
         'not_found'=>['Not found',$step===4?'Review the report, then record the final outcome.':'Review where they looked, then record Not found to continue.'],
         'requested'=>['Awaiting response','Wait for their final report.'],
-        default=>['Request not sent','Review and send the search request when ready.'],
+        default=>['Request not yet sent','Review and send the search request when ready.'],
     };
     if(!$closed&&in_array($key,['requested','in_progress'],true)&&$checkedLinks&&!$active&&$latestSent){
-        $label=$revoked?'Response links revoked':'No active response link';
-        $next='Review and resend the request, or record the team’s reply if they sent it another way.';
+        $label=$withdrawn?'Request withdrawn':($revoked?'Response links revoked':'No active response link');
+        $next=$withdrawn?'The search outcome was changed. No further action is needed from the partner team.':'Review and resend the request, or record the team’s reply if they sent it another way.';
     }
     return ['key'=>$key,'label'=>$label,'next'=>$next,'visible'=>(bool)$hasRequest,'entries'=>$entries,
         'latest_result'=>$newRequest?null:$latestResult,'latest_sent'=>$newRequest?null:$latestSent,'closed'=>$closed,'revoked'=>$revoked];
@@ -117,7 +127,10 @@ function render_case_search_highlight(array $case,int $step,array $handoff,strin
     if(!$step||!$handoff['visible']||$case['stage']==='closed')return render_alma_search_hint();
     $team=trim((string)($case['partner_name']??''))?:($case['loan_type']==='local'?'Local search team':'Partner search team');
     $href=claims_case_path((int)$case['id'],$returnPath,['search'=>$step]).case_search_anchor($step);
-    return '<section class="card case-search-highlight" aria-labelledby="search-highlight-title"><div><h2 id="search-highlight-title">Where to look next</h2><p class="case-search-highlight-label">'.h($team.' · '.$handoff['label']).'</p><p><strong>Next step:</strong> '.h($handoff['next']).'</p></div><a class="button secondary" href="'.h($href).'">Go to Search '.$step.'</a></section><details class="case-alma-disclosure"><summary>Show Alma item and shelving details</summary>'.render_alma_search_hint('Alma search locations').'</details>';
+    $tone=case_search_status_tone((string)($handoff['key']??''));
+    if(($handoff['label']??'')==='Request not yet sent')$tone='not-sent';
+    elseif(($handoff['key']??'')==='complete')$tone='searching';
+    return '<section class="card case-search-highlight'.($tone!==''?' status-'.$tone:'').'" aria-labelledby="search-highlight-title"><div><h2 id="search-highlight-title">Where to look next</h2><p class="case-search-highlight-label">'.h($team.' · '.$handoff['label']).'</p><p><strong>Next step:</strong> '.h($handoff['next']).'</p></div><a class="button secondary" href="'.h($href).'">Go to Search '.$step.'</a></section><details class="case-alma-disclosure"><summary>Show Alma item and shelving details</summary>'.render_alma_search_hint('Alma search locations').'</details>';
 }
 
 function render_case_search_timeline(array $case,array $states,array $links,string $returnPath,string $settings,int $selected,int $editing,bool $saved): string {
@@ -152,11 +165,25 @@ function render_case_search_timeline(array $case,array $states,array $links,stri
             $stage==='closed'=>'Not reached',
             default=>'Locked',
         };
-        $classes=implode(' ',array_filter(['case-rail-step',$unlocked?'':'is-locked',$n===$current?'is-current':'',$selected===$n?'is-selected':'',$editing===$n?'is-editing':'']));
+        $stepDateValue=(string)($case["search_{$n}_due_at"]??'');
+        $stepDateLabel='Due';
+        $partnerSearchStep=$status==='partner_requested'||!empty($state['entries'])||!empty($state['latest_sent'])||!empty($state['latest_result']);
+        if(in_array($status,['complete','not_found'],true)&&!empty($case["search_{$n}_at"]??'')){
+            $stepDateValue=(string)$case["search_{$n}_at"];$stepDateLabel='Recorded';
+        }elseif($status==='partner_requested'){
+            if(!empty($state['latest_sent']['created_at'])){$stepDateValue=(string)$state['latest_sent']['created_at'];$stepDateLabel='Sent';}
+            elseif(!empty($case["search_{$n}_at"]??'')){$stepDateValue=(string)$case["search_{$n}_at"];$stepDateLabel='Assigned';}
+        }
+        $stepDateTime=$stepDateValue!==''?strtotime($stepDateValue):false;
+        $tone=case_search_status_tone((string)$state['key']);
+        $classes=implode(' ',array_filter(['case-rail-step',$tone!==''?'status-'.$tone:'',$unlocked?'':'is-locked',$n===$current?'is-current':'',$selected===$n?'is-selected':'',$editing===$n?'is-editing':'']));
         $html.='<li class="'.h($classes).'">';
-        $entry='<span class="case-rail-number" aria-hidden="true">'.$n.'</span><span class="case-rail-label"><strong>Search '.$n.'</strong><small>'.h($label).($n===$current&&$label!=='Current step'?' · Current':'').'</small></span>';
+        $entry='<span class="case-rail-number" aria-hidden="true">'.$n.'</span><span class="case-rail-label"><strong>Search '.$n.'</strong><small>'.h($label).($n===$current&&$label!=='Current step'?' · Current':'').'</small>';
+        if($partnerSearchStep)$entry.='<small class="case-rail-partner-request">Partner search request</small>';
+        if($stepDateTime)$entry.='<small class="case-rail-date"><time datetime="'.h(date('Y-m-d',$stepDateTime)).'">'.h($stepDateLabel.' '.date('m/d/y',$stepDateTime)).'</time></small>';
+        $entry.='</span>';
         if($unlocked){
-            $url=claims_case_path($id,$returnPath,['search'=>$n]).case_search_anchor($n);
+            $url=claims_case_path($id,$returnPath,['search'=>$n]);
             $html.='<a href="'.h($url).'"'.($selected===$n?' aria-current="location"':'').'>'.$entry.'</a>';
         }else $html.='<span class="case-rail-disabled">'.$entry.'</span>';
         $html.='</li>';
@@ -172,6 +199,10 @@ function render_case_search_timeline(array $case,array $states,array $links,stri
         if($due)$html.='<p class="muted">Due '.h(case_date($due,'M j, Y')).'</p>';
         if($editing){
             $html.='<form method="post" action="'.h($base).'" class="case-edit-step"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="edit_search_notes"><input type="hidden" name="search_number" value="'.$selected.'"><label>Search notes<textarea name="search_note" rows="5" maxlength="8000">'.h($case["search_{$selected}_result"]??'').'</textarea></label>'.($selected===$current?'<label>Search due date<input type="date" name="search_due_date" value="'.h($due?substr($due,0,10):'').'"></label>':'').'<p class="muted">Editing notes does not change progress or send email.</p><div class="actions"><button>Save edits</button><a class="button secondary" href="'.h($base.'#search-steps').'">Cancel</a></div></form>';
+            if($selected===$current&&$status==='partner_requested'){
+                $notFoundLabel=$selected===4?'Not found — close case':'Not found — continue searching';
+                $html.='<form method="post" action="'.h($base).'" class="case-withdraw-partner-form"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="save_search"><input type="hidden" name="search_number" value="'.$selected.'"><input type="hidden" name="quick_search" value="1"><label>Search outcome<select name="search_status" required><option value="">Select a replacement outcome</option><option value="not_found">'.h($notFoundLabel).'</option><option value="complete">Item found</option></select></label><label>Search notes<textarea name="search_note" rows="3" maxlength="8000">'.h($case["search_{$selected}_result"]??'').'</textarea></label><p class="muted">Saving a replacement outcome withdraws this partner request, revokes active response links, and emails the partner contact that no further action is required.</p><button class="danger" type="submit">Withdraw partner request and save outcome</button></form>';
+            }
         }else{
             $recorded=trim((string)($case["search_{$selected}_result"]??''));
             if($status&&$status!=='partner_requested')$html.='<p><strong>'.h($status==='complete'?'Item found':'Not found').'</strong> · '.h(case_date($case["search_{$selected}_at"]??null)).'</p>';
@@ -189,8 +220,7 @@ function render_case_search_timeline(array $case,array $states,array $links,stri
         }
         $html.='</article>';
     }
-    if($stage==='closed')$html.=render_claim_next_action($case,$returnPath,$saved);
-    elseif($stage==='resolution'){
+    if($stage==='resolution'){
         if(!$scope||!in_array($states[$scope]['key'],['requested','in_progress'],true))
             $html.=render_claim_next_action($case,$returnPath,$saved,false,$scope?$states[$scope]:[]);
         else $html.='<p class="muted">Record the final resolution after the search team’s final report.</p>';

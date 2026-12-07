@@ -27,7 +27,7 @@ function case_receipt_kind_label(string $kind): string {
 function case_receipt_context(array $case, string $kind, string $template = ''): string {
     $keys = match ($kind) {
         'alma' => ['institution_id','institution_slug','patron_primary_id'],
-        'partner' => $template === 'partner_case_closed'
+        'partner' => in_array($template,['partner_case_closed','partner_request_withdrawn'],true)
             ? ['institution_id','stage','resolution','closed_at','loan_type','partner_name','partner_email','assigned_to','next_action_at','updated_at']
             : ['institution_id','stage','resolution','closed_at','loan_type','partner_name','partner_email','partner_notify_email','assigned_to','next_action_at','updated_at'],
         'assignee' => ['institution_id','assigned_to','stage','resolution','updated_at'],
@@ -114,7 +114,7 @@ function case_receipt_email_body(array $case, string $body, bool $addLink): stri
 function case_receipt_recipient_is_current(array $case, string $kind, string $recipient, string $template = ''): bool {
     if ($kind === 'alma') return true;
     if (!filter_var($recipient,FILTER_VALIDATE_EMAIL)) return false;
-    if ($kind === 'partner') return ($template === 'partner_case_closed' || (int)($case['partner_notify_email']??0)===1)
+    if ($kind === 'partner') return (in_array($template,['partner_case_closed','partner_request_withdrawn'],true) || (int)($case['partner_notify_email']??0)===1)
         && in_array($recipient,email_addresses((string)($case['partner_email']??'')),true);
     if ($kind === 'assignee') {
         if (empty($case['assigned_to'])) return false;

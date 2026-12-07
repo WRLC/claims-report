@@ -8,7 +8,7 @@ header('Cache-Control: private, no-store, max-age=0');
 header('Referrer-Policy: no-referrer');
 header('X-Robots-Tag: noindex, nofollow, noarchive');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 $token=is_string($_GET['t']??null)?$_GET['t']:'';
 $link=partner_handoff_find($token);
 $case=null;
@@ -60,7 +60,7 @@ foreach($q->fetchAll() as $entry){$summary=match((string)$entry['template_key'])
 usort($publicCorrespondence,static fn(array $a,array $b):int=>strcmp($a['time'],$b['time']));
 $itemCallNumber=partner_handoff_item_call_number($case);
 $form='<form method="post" action="'.h($path).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'">';
-echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Report search result · WRLC Claims Tracker</title><link rel="stylesheet" href="assets/app.css"></head><body><header><div class="brand">WRLC Claims Tracker</div></header><main><section class="card public-handoff-page">';
+echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Report search result · WRLC Claims Tracker</title><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/partner-verification.css"><script src="assets/partner-verification.js" defer></script></head><body><header><div class="brand">WRLC Claims Tracker</div></header><main><section class="card public-handoff-page">';
 echo '<p class="eyebrow">Search request · '.h($case['public_id']).'</p><h1>'.h($case['item_title']).'</h1><p><strong>Item barcode:</strong> '.h($case['item_barcode']?:'Not provided').'</p><p><strong>Call number:</strong> '.h($itemCallNumber!==''?$itemCallNumber:'Not available from Alma').'</p><p>Please check your library for this item and report the result to the owning library.</p>';
 echo '<p><strong>Requested by:</strong> '.h(institution_label($case['institution_name'])).($case['assignee_name']?' · '.h($case['assignee_name']):'').'</p>';
 if(filter_var($case['assignee_email']??'',FILTER_VALIDATE_EMAIL))echo '<p><a href="'.h('mailto:'.$case['assignee_email']).'">Contact the case owner</a></p>';
@@ -72,9 +72,12 @@ if($verified){
     foreach(partner_handoff_choices() as $key=>$value)echo '<option value="'.h($key).'">'.h($value).'</option>';
     echo '</select></label><label>Optional note to the owning library<textarea name="note" maxlength="1000" rows="3" placeholder="Where you checked or where the item is"></textarea></label><p class="muted">You can submit more than one update and add a note each time. Do not include patron names, contact details, or account information.</p><button name="action" value="submit">Send update</button></form>';
 }else{
-    echo '<h2>Report search progress or result</h2><p>No account is required. Verify your work mailbox first. A code will go to '.h(partner_handoff_mailbox_label($link['mailbox'])).'. Open the email and enter the code here.</p>';
-    echo $form.'<button name="action" value="code">Email a verification code</button></form>';
-    echo $form.'<label>Verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label><button class="secondary" name="action" value="verify">Verify code</button></form>';
+    $codeSent=(bool)($flash[0]??false)&&str_contains((string)($flash[1]??''),'Verification code handed to the mail server.');
+    echo '<section class="partner-verification" aria-labelledby="partner-verification-title" data-code-sent="'.($codeSent?'true':'false').'">';
+    echo '<div class="partner-verification-heading"><span class="partner-verification-icon" aria-hidden="true">✉</span><div><p class="eyebrow">Secure access · No account needed</p><h2 id="partner-verification-title">Report search progress or result</h2><p>Verify your work email to send an update. We’ll send a six-digit code to <strong>'.h(partner_handoff_mailbox_label($link['mailbox'])).'</strong>.</p></div></div>';
+    echo '<div class="partner-verification-steps"><section class="partner-verification-step"><div class="partner-verification-step-title"><span class="partner-verification-number">1</span><div><h3>Send a verification code</h3><p>We’ll email a code that expires in 10 minutes.</p></div></div>'.$form.'<button name="action" value="code">Email a verification code</button></form></section>';
+    echo '<section class="partner-verification-step partner-code-entry"><div class="partner-verification-step-title"><span class="partner-verification-number">2</span><div><h3>Enter your six-digit code</h3><p>Use the code from your work mailbox to unlock the response form.</p></div></div>'.$form.'<label class="partner-code-label" for="partner-verification-code">Verification code</label><input id="partner-verification-code" class="partner-verification-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" aria-describedby="partner-code-help" required><p id="partner-code-help" class="partner-code-help" aria-live="polite">Enter the six digits from your email.</p><button id="partner-verify-button" class="secondary" name="action" value="verify">Verify code</button></form></section></div>';
+    echo '<p class="partner-verification-privacy">Your email address is used only to verify access to this search request. Do not include patron information in your update.</p></section>';
 }
 echo '<details class="public-correspondence"><summary>Correspondence history ('.count($publicCorrespondence).')</summary>';
 if(!$publicCorrespondence)echo '<p class="muted">No partner correspondence has been recorded.</p>';

@@ -5,18 +5,23 @@ function claims_case_path(int $id, string $returnPath, array $more=[]): string {
     return 'case.php'.($params?'?'.http_build_query($params, '', '&', PHP_QUERY_RFC3986):'');
 }
 
-function claims_search_locations(): array {
-    return [
+function claims_search_locations(bool $includePartnerResults=false): array {
+    $locations=[
         'shelf'=>'Shelves and nearby shelving',
         'reshelving'=>'Reshelving carts and return bins',
         'desk'=>'Circulation desk or hold shelf',
         'transit'=>'Transit and delivery area',
     ];
+    if($includePartnerResults){
+        $locations['partner_not_found']='Item not found at partner location';
+        $locations['partner_found']='Item found at partner location - close ticket';
+    }
+    return $locations;
 }
 
 function claims_search_note(string $note, mixed $locations): string {
     if (!is_array($locations)) return $note;
-    $selected=array_intersect_key(claims_search_locations(),array_fill_keys(array_filter($locations,'is_string'),true));
+    $selected=array_intersect_key(claims_search_locations(true),array_fill_keys(array_filter($locations,'is_string'),true));
     if (!$selected) return $note;
     return 'Searched: '.implode('; ',array_values($selected)).'.'.($note!==''?"\n".$note:'');
 }
@@ -28,23 +33,28 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved, 
     $search=preg_match('/^search_([1-4])$/',$stage,$m)?(int)$m[1]:0;
     $isResolution=$stage==='resolution';
     $title=$stage==='closed'?'Case closed':($search?'Record Search '.$search:($isResolution?'Record final resolution':'Review next step'));
-    $html='<section class="'.($embedded?'case-search-inline-action ':'card ').'claim-next-action'.($stage==='closed'?' case-closed':'').'" aria-labelledby="claim-next-title"><div class="claim-next-heading"><div><p class="eyebrow">'.($saved?'Search saved':'Next action').'</p><'.($embedded?'h4':'h2').' id="claim-next-title">'.h($title).'</'.($embedded?'h4':'h2').'><p class="muted">'.h($owner).'</p></div>';
+    $closedTone=$stage==='closed'?match((string)($case['resolution']??'')){'complete'=>'case-closed-found','not_found'=>'case-closed-not-found',default=>''}:'';
+    $html='<section class="'.($embedded?'case-search-inline-action ':'card ').'claim-next-action'.($stage==='closed'?' case-closed'.($closedTone!==''?' '.$closedTone:''):'').'" aria-labelledby="claim-next-title"><div class="claim-next-heading"><div><p class="eyebrow">'.($saved?'Search saved':'Next action').'</p><'.($embedded?'h4':'h2').' id="claim-next-title">'.h($title).'</'.($embedded?'h4':'h2').'><p class="muted">'.h($owner).'</p></div>';
     if($stage!=='closed')$html.='<span class="badge">'.h($label).'</span>';
     $html.='</div>';
     if($stage==='closed'){
         $resolution=match((string)($case['resolution']??'')){'complete'=>'Item found','not_found'=>'Item not found',default=>'Case closed'};
         $closedAt=trim((string)($case['closed_at']??''));$closedTime=$closedAt!==''&&strtotime($closedAt)?date('M j, Y g:i a',strtotime($closedAt)):'Date unavailable';
-        $html.='<div class="closed-case-meta"><p><strong>Final resolution:</strong> '.h($resolution).'</p><p><strong>Closed:</strong> '.h($closedTime).'</p></div>';
+        $resolutionNote=trim((string)($case['resolution_note']??''));
+        $html.='<div class="closed-case-meta"><p><strong>Final resolution:</strong> '.h($resolution).'</p><p><strong>Closed:</strong> '.h($closedTime).'</p>'
+            .($resolutionNote!==''?'<div class="closed-resolution-note"><strong>Resolution notes</strong><p class="case-step-note">'.h($resolutionNote).'</p></div>':'').'</div>';
     }
     if($date&&$stage!=='closed')$html.='<p class="muted">Due '.h(date('M j, Y',strtotime($date))).'</p>';
     if(partner_handoff_can_manage($case)&&($search||$isResolution)){
         $html.='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'" class="claim-quick-search"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="save_search"><input type="hidden" name="search_number" value="'.($search?:4).'"><input type="hidden" name="quick_search" value="1"><label>Search outcome<select name="search_status" required><option value="">Select an outcome</option>'.(($handoff['key']??'')!=='complete'?'<option value="not_found">'.($isResolution||$search===4?'Not found — close case':'Not found — continue searching').'</option>':'').'<option value="complete">Item found</option>'.(!$isResolution&&empty($handoff['visible'])?'<option value="partner_requested">Partner Search Requested</option>':'').'</select></label>';
         if(!$isResolution){
             $html.='<fieldset class="claim-search-locations"><legend>Places checked <span class="muted">(optional)</span></legend>';
-            foreach(claims_search_locations() as $value=>$name)$html.='<label class="checkbox-label"><input type="checkbox" name="search_locations[]" value="'.h($value).'"> '.h($name).'</label>';
+            $partnerSearchConducted=in_array(($handoff['key']??''),['not_found','complete'],true);
+            foreach(claims_search_locations($partnerSearchConducted) as $value=>$name)$html.='<label class="checkbox-label"><input type="checkbox" name="search_locations[]" value="'.h($value).'"> '.h($name).'</label>';
             $html.='</fieldset>';
         }
-        $html.='<label>'.($isResolution?'Resolution notes':'Search notes').' (optional)<textarea name="search_note" rows="2"></textarea></label><div class="actions"><button>'.($isResolution?'Save resolution':'Save Search '.$search).'</button></div></form>';
+        $note=$isResolution?(string)($case['resolution_note']??''):(string)($case["search_{$search}_result"]??'');
+        $html.='<label>'.($isResolution?'Resolution notes':'Search notes').' (optional)<textarea name="search_note" rows="2" maxlength="8000">'.h($note).'</textarea></label><div class="actions"><button>'.($isResolution?'Save resolution':'Save Search '.$search).'</button></div></form>';
     }
     $reopenForm='';
     if($stage==='closed'&&partner_handoff_can_manage($case))$reopenForm='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><button class="reopen-case-button" name="action" value="reopen">Reopen case</button></form>';

@@ -398,7 +398,7 @@ function app_mail(string $recipient,string $subject,string $body,array $headers=
 }
 function notify_case(array $c,string $template,string $subject,string $body,?string $email=null): array {
  $channel=str_starts_with($template,'partner_')?'partner':email_only_preference($c);if($channel==='none')return [];
- if($channel==='partner'&&(int)($c['partner_notify_email']??0)!==1&&$template!=='partner_case_closed')return [];
+ if($channel==='partner'&&(int)($c['partner_notify_email']??0)!==1&&!in_array($template,['partner_case_closed','partner_request_withdrawn'],true))return [];
  $to=$channel==='partner'?$c['partner_email']:($email?:$c['patron_email']);if(!trim((string)$to)){case_receipt_missing_recipient($c,$template);return [];}
  $recipients=$channel==='partner'?email_addresses((string)$to):[(string)$to];$results=[];$seen=[];
  foreach($recipients as $recipient){$address=strtolower($recipient);if(isset($seen[$address]))continue;$seen[$address]=true;$results[]=case_receipt_email($c,$template,$recipient,$subject,$body);}
@@ -432,6 +432,12 @@ function notify_partner_update(array $case,string $subject,string $message,strin
  $staff=null;if(!empty($case['assigned_to'])){$q=db()->prepare('SELECT u.display_name,u.email,i.name institution_name FROM users u JOIN institutions i ON i.id=u.institution_id WHERE u.id=?');$q->execute([(int)$case['assigned_to']]);$staff=$q->fetch()?:null;}
  $body=partner_notification_body($case,$message,null,$caseEvent,$staff);
  return notify_case($case,'partner_update',$subject,$body,(string)$case['partner_email']);
+}
+function notify_partner_request_withdrawn(array $case,string $message): array {
+ if(trim((string)($case['partner_email']??''))==='')return [];
+ $staff=null;if(!empty($case['assigned_to'])){$q=db()->prepare('SELECT u.display_name,u.email,i.name institution_name FROM users u JOIN institutions i ON i.id=u.institution_id WHERE u.id=?');$q->execute([(int)$case['assigned_to']]);$staff=$q->fetch()?:null;}
+ $body=partner_notification_body($case,$message,null,'updated',$staff);
+ return notify_case($case,'partner_request_withdrawn','Partner search request withdrawn: '.(string)($case['item_title']??'Case'),$body,(string)$case['partner_email']);
 }
 function case_has_partner_correspondence(array $case): bool {
  $q=db()->prepare("SELECT 1 FROM case_events WHERE case_id=? AND event_type IN ('partner_handoff_sent','partner_handoff_result','partner_handoff_delivery') LIMIT 1");

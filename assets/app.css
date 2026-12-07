@@ -113,10 +113,12 @@ h1 {
   letter-spacing: -0.025em;
 }
 .claim-next-action.case-closed {
-  border-color: #a9d5ba;
-  border-inline-start: 6px solid #278451;
-  background: #f0f8f2;
+  border-color: #d3dee9;
+  border-inline-start: 6px solid #738999;
+  background: #f2f6f9;
 }
+.claim-next-action.case-closed.case-closed-found { border-color:#a9d5ba; border-inline-start-color:#278451; background:#f0f8f2; }
+.claim-next-action.case-closed.case-closed-not-found { border-color:#e2aaa3; border-inline-start-color:#b33b32; background:#fff1ef; }
 .claim-next-action.case-closed .claim-next-heading { margin-bottom: 20px; }
 .claim-next-action.case-closed .eyebrow { margin-bottom: 8px; color: #287347; }
 .claim-next-action.case-closed h2 { margin-bottom: 8px; }
