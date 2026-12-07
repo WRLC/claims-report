@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../src/partner-handoff.php';
 function email_addresses(string $value):array {return array_filter(array_map('trim',explode(',',$value)));}
+function alma_lookup_item(string $member,string $barcode):array {return ["ok"=>false];}
 function expect_handoff(bool $ok,string $name):void {if(!$ok)throw new RuntimeException($name);}
 $case=['loan_type'=>'ILL','partner_notify_email'=>1,'partner_name'=>'A lending library','partner_email'=>'Library@example.invalid, library@example.invalid, bad, alternate@example.invalid'];
 expect_handoff(partner_handoff_mailboxes($case)===['library@example.invalid','alternate@example.invalid'],'Only configured valid partner mailboxes, deduplicated');

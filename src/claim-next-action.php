@@ -21,14 +21,14 @@ function claims_search_note(string $note, mixed $locations): string {
     return 'Searched: '.implode('; ',array_values($selected)).'.'.($note!==''?"\n".$note:'');
 }
 
-function render_claim_next_action(array $case, string $returnPath, bool $saved): string {
+function render_claim_next_action(array $case, string $returnPath, bool $saved, bool $embedded=false, array $handoff=[]): string {
     $stage=(string)$case['stage'];
     $owner=empty($case['assigned_to'])?'Unassigned':((int)$case['assigned_to']===(int)user()['id']?'Assigned to you':('Assigned to '.($case['assignee_name']??'another staff member')));
     [$label,$tone,$date]=claims_queue_action($case,claims_queue_today());
     $search=preg_match('/^search_([1-4])$/',$stage,$m)?(int)$m[1]:0;
     $isResolution=$stage==='resolution';
     $title=$stage==='closed'?'Case closed':($search?'Record Search '.$search:($isResolution?'Record final resolution':'Review next step'));
-    $html='<section class="card claim-next-action'.($stage==='closed'?' case-closed':'').'" aria-labelledby="claim-next-title"><div class="claim-next-heading"><div><p class="eyebrow">'.($saved?'Search saved':'Next action').'</p><h2 id="claim-next-title">'.h($title).'</h2><p class="muted">'.h($owner).'</p></div>';
+    $html='<section class="'.($embedded?'case-search-inline-action ':'card ').'claim-next-action'.($stage==='closed'?' case-closed':'').'" aria-labelledby="claim-next-title"><div class="claim-next-heading"><div><p class="eyebrow">'.($saved?'Search saved':'Next action').'</p><'.($embedded?'h4':'h2').' id="claim-next-title">'.h($title).'</'.($embedded?'h4':'h2').'><p class="muted">'.h($owner).'</p></div>';
     if($stage!=='closed')$html.='<span class="badge">'.h($label).'</span>';
     $html.='</div>';
     if($stage==='closed'){
@@ -37,8 +37,8 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved):
         $html.='<div class="closed-case-meta"><p><strong>Final resolution:</strong> '.h($resolution).'</p><p><strong>Closed:</strong> '.h($closedTime).'</p></div>';
     }
     if($date&&$stage!=='closed')$html.='<p class="muted">Due '.h(date('M j, Y',strtotime($date))).'</p>';
-    if(can_edit()&&($search||$isResolution)){
-        $html.='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'" class="claim-quick-search"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="save_search"><input type="hidden" name="search_number" value="'.($search?:4).'"><input type="hidden" name="quick_search" value="1"><label>Search outcome<select name="search_status" required><option value="">Select an outcome</option><option value="not_found">'.($isResolution||$search===4?'Not found — close case':'Not found — continue searching').'</option><option value="complete">Item found</option>'.(!$isResolution?'<option value="partner_requested">Partner Search Requested — another university is looking</option>':'').'</select></label>';
+    if(partner_handoff_can_manage($case)&&($search||$isResolution)){
+        $html.='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'" class="claim-quick-search"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="save_search"><input type="hidden" name="search_number" value="'.($search?:4).'"><input type="hidden" name="quick_search" value="1"><label>Search outcome<select name="search_status" required><option value="">Select an outcome</option>'.(($handoff['key']??'')!=='complete'?'<option value="not_found">'.($isResolution||$search===4?'Not found — close case':'Not found — continue searching').'</option>':'').'<option value="complete">Item found</option>'.(!$isResolution&&empty($handoff['visible'])?'<option value="partner_requested">Partner Search Requested</option>':'').'</select></label>';
         if(!$isResolution){
             $html.='<fieldset class="claim-search-locations"><legend>Places checked <span class="muted">(optional)</span></legend>';
             foreach(claims_search_locations() as $value=>$name)$html.='<label class="checkbox-label"><input type="checkbox" name="search_locations[]" value="'.h($value).'"> '.h($name).'</label>';
@@ -47,7 +47,7 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved):
         $html.='<label>'.($isResolution?'Resolution notes':'Search notes').' (optional)<textarea name="search_note" rows="2"></textarea></label><div class="actions"><button>'.($isResolution?'Save resolution':'Save Search '.$search).'</button></div></form>';
     }
     $reopenForm='';
-    if($stage==='closed'&&can_edit())$reopenForm='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><button class="reopen-case-button" name="action" value="reopen">Reopen case</button></form>';
+    if($stage==='closed'&&partner_handoff_can_manage($case))$reopenForm='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><button class="reopen-case-button" name="action" value="reopen">Reopen case</button></form>';
     if($saved&&can_edit()){
         $next=claims_queue_next_due_id((int)$case['id'],$returnPath);
         $html.='<div class="claim-post-save">'.($next?'<a class="button secondary" href="'.h(claims_case_path($next,$returnPath)).'">Next due case →</a>':'<p class="muted">No other due cases in this view.</p>').'<a href="'.h($returnPath).'">Back to queue</a>'.$reopenForm.'</div>';

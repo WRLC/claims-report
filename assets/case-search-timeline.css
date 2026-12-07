@@ -1,0 +1,56 @@
+.case-search-area { margin: 0 0 1.25rem; --rail-ink:#1b3145; --rail-muted:#536579; --rail-edge:#d3dee9; --rail-teal:#09655b; --rail-tint:#e8f6f1; }
+.case-search-head,.case-search-card-head,.case-search-highlight { display:flex; align-items:flex-start; justify-content:space-between; gap:.8rem; }
+.case-search-head { align-items:baseline; margin:.3rem 0 .65rem; }
+.case-search-head h2,.case-search-card-head h3,.case-search-highlight h2,.case-step-status h4 { margin:0; }
+.case-search-layout { display:grid; grid-template-columns:minmax(11.25rem, 1fr) minmax(0, 3fr); gap:1rem; align-items:start; }
+.case-search-main { min-width:0; }
+.case-search-card { margin:0 0 .8rem; scroll-margin-top:1rem; }
+.case-search-card.is-current { border-color:#83b8aa; }
+.case-search-card.is-editing { border-color:#658ae0; box-shadow:inset 0 0 0 1px #658ae0; background:#f5f8ff; }
+.case-search-rail ol { list-style:none; margin:0; padding:0; display:grid; gap:.55rem; position:relative; }
+.case-search-rail ol::before { content:""; position:absolute; top:1.4rem; bottom:1.4rem; left:1.5rem; width:2px; background:var(--rail-edge); }
+.case-rail-step { position:relative; border:1px solid var(--rail-edge); border-radius:.65rem; background:#f1f4f8; }
+.case-rail-step a,.case-rail-disabled { color:var(--rail-ink); text-decoration:none; display:flex; gap:.55rem; align-items:center; padding:.65rem .55rem; min-height:3.25rem; }
+.case-rail-label { min-width:0; }
+.case-rail-label small { display:block; color:var(--rail-muted); line-height:1.25; }
+.case-rail-number { flex:0 0 1.85rem; height:1.85rem; border-radius:50%; display:grid; place-items:center; background:#4e6279; color:white; font-weight:700; }
+.case-rail-step.is-current { background:var(--rail-tint); border-color:#83b8aa; }
+.case-rail-step.is-current .case-rail-number { background:var(--rail-teal); }
+.case-rail-step.is-selected { box-shadow:inset 0 0 0 1px #607c91; }
+.case-rail-step.is-editing { background:#e9efff; border-color:#658ae0; box-shadow:none; }
+.case-rail-step.is-editing .case-rail-number { background:#2851ae; }
+.case-rail-step.is-locked { background:#f9fbfd; }
+.case-rail-step a:focus-visible,.case-rail-final:focus-visible { outline:2px solid #2851ae; outline-offset:2px; border-radius:.55rem; }
+.case-rail-final { display:block; margin:.65rem 0; }
+.case-search-highlight { background:#e8f6f1; border-color:#a2cec0; align-items:center; color:#14394a; flex-wrap:wrap; }
+.case-search-highlight p { margin:.35rem 0 0; }
+.case-search-highlight-label { font-size:1.1rem; font-weight:700; }
+.case-alma-disclosure { margin:-.15rem 0 .9rem; }
+.case-alma-disclosure summary,.case-step-disclosure summary { cursor:pointer; font-weight:650; padding:.4rem 0; }
+.case-step-handoff { border-top:1px solid #d3dee9; margin-top:.85rem; padding-top:.8rem; }
+.case-step-status,.case-search-glance { border:1px solid #c5dbd6; padding:.7rem .8rem; border-radius:.55rem; background:#ebf6f2; }
+.case-step-status p:last-child,.case-search-glance p:last-child { margin:.25rem 0 0; }
+.case-step-latest { padding:.9rem 0 .4rem; }
+.case-step-latest p { margin:.15rem 0; }
+.case-step-note { white-space:pre-wrap; overflow-wrap:anywhere; }
+.case-step-disclosure { border-top:1px solid #d3dee9; margin:.65rem 0; padding-top:.25rem; }
+.case-step-correspondence { padding-inline-start:1.3rem; }
+.case-step-correspondence li + li { margin-top:.5rem; }
+.case-search-inline-action { border-top:1px solid #d3dee9; margin-top:.85rem; padding-top:.8rem; }
+.case-search-glance { background:#f0f4f8; border-color:#d3dee9; }
+@media(max-width:680px) {
+ .case-search-layout { grid-template-columns:minmax(0,1fr); gap:.65rem; }
+ .case-search-rail ol { grid-template-columns:repeat(4,minmax(0,1fr)); gap:.3rem; }
+ .case-search-rail ol::before { top:1.45rem; left:8%; right:8%; width:auto; height:2px; }
+ .case-rail-step a,.case-rail-disabled { flex-direction:column; justify-content:flex-start; text-align:center; padding:.35rem .18rem .45rem; height:100%; gap:.12rem; font-size:.81rem; }
+ .case-rail-number { width:1.65rem; height:1.65rem; flex-basis:1.65rem; }
+ .case-rail-label small { font-size:.7rem; }
+ .case-search-card-head { flex-wrap:wrap; }
+}
+/* Override the site's header-nav flex and mobile span rules inside the timeline. */
+.case-search-rail { display:block; min-width:0; }
+.case-search-rail .case-rail-label { display:block; }
+.case-search-rail .case-rail-number { display:grid; }
+.case-step-handoff#partner-handoff > details { margin-block:.7rem; }
+.case-step-handoff#partner-handoff > .partner-handoff-form { margin-block:.65rem; }
+.case-step-handoff#partner-handoff > p { margin-block:.7rem; }
