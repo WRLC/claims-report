@@ -57,6 +57,51 @@ footer {
   margin: 0 0 24px;
 }
 .case-page-title { align-items: flex-start; }
+.public-case-tracking { line-height: 1.55; }
+.public-case-tracking > .eyebrow { margin: 0 0 10px; }
+.public-case-tracking > h1 { line-height: 1.18; margin: 0 0 24px; }
+.public-case-tracking > p { margin: 0 0 20px; }
+.public-case-tracking > .public-waiting-status { margin: 24px 0; line-height: 1.5; }
+.public-case-tracking > .public-reply-due { margin: 0 0 24px; }
+.public-case-tracking > h2 { margin: 34px 0 14px; line-height: 1.3; }
+.public-case-tracking > h2 + p { margin-bottom: 24px; }
+.public-owner-contact { display: grid; gap: 12px; width: min(100%, 440px); margin: 0 0 22px; padding: 20px 22px; border: 1px solid #cfdee5; border-radius: 12px; background: linear-gradient(145deg, #fff 0%, #f5f9fb 100%); box-shadow: 0 4px 14px #173f580d; }
+.public-owner-contact p { display: flex; align-items: center; gap: 11px; margin: 0; line-height: 1.45; }
+.public-owner-contact svg { flex: 0 0 20px; width: 20px; height: 20px; fill: none; stroke: #467387; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.public-owner-name { color: #172b3a; font-size: 1.08em; }
+.public-owner-name strong { font-weight: 750; }
+.public-owner-email a { color: #176d88; font-weight: 600; overflow-wrap: anywhere; }
+.public-owner-institution { color: #718592; font-size: .94em; font-weight: 550; }
+.public-handoff-page { line-height: 1.55; }
+.public-handoff-page > .eyebrow { margin: 0 0 10px; }
+.public-handoff-page > h1 { line-height: 1.18; margin: 0 0 24px; }
+.public-handoff-page > p { margin: 0 0 20px; }
+.public-handoff-page > h2 { margin: 30px 0 14px; line-height: 1.3; }
+.public-handoff-page > .public-case-status { margin: 24px 0; }
+.public-handoff-page .public-case-status > p { margin: 0 0 18px; }
+.public-handoff-page .public-case-status > .public-waiting-status { margin: 20px 0; }
+.public-handoff-page .public-case-status > .public-reply-due { margin: 0 0 18px; }
+.public-handoff-page form label { margin-bottom: 22px; }
+.public-handoff-page form button { margin: 4px 0 20px; }
+.public-handoff-page > .public-correspondence { margin-top: 24px; }
+.public-waiting-status { margin: 16px 0 22px; padding: 14px 18px; border: 1px solid #d9e3e8; border-radius: 10px; background: #f5f8fa; color: #425e6d; font-weight: 700; }
+.public-status-waiting { border-color: #dfc27b; background: #fff8e7; color: #75530e; }
+.public-status-received { border-color: #9fcfb0; background: #edf8f1; color: #216343; }
+.public-status-closed { border-color: #d9e3e8; background: #f3f5f6; color: #526b78; }
+.public-reply-due { margin: -8px 0 22px; color: #344f5d; }
+.public-reply-due strong { color: #172b3a; }
+.public-correspondence ol { margin: 14px 0 0; padding: 0; list-style: none; }
+.public-correspondence > summary { cursor: pointer; color: #28566b; font-weight: 700; }
+.public-correspondence[open] > summary { margin-bottom: 10px; }
+.public-correspondence ol { display: grid; gap: 0; }
+.public-correspondence li { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 5px 20px; padding: 16px 4px; border-top: 1px solid #e3ebef; }
+.public-correspondence li time { grid-row: span 2; color: #657b88; }
+.public-correspondence li p { grid-column: 2; margin: 5px 0 0; white-space: pre-wrap; }
+@media (max-width: 600px) {
+  .public-correspondence li { grid-template-columns: 1fr; gap: 6px; }
+  .public-correspondence li time,
+  .public-correspondence li p { grid-column: 1; grid-row: auto; }
+}
 .case-heading { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; min-width: 0; }
 .case-heading h1,
 .case-heading > p { margin: 0; }
@@ -66,6 +111,37 @@ h1 {
   font-size: 29px;
   margin: 3px 0 7px;
   letter-spacing: -0.025em;
+}
+.claim-next-action.case-closed {
+  border-color: #a9d5ba;
+  border-inline-start: 6px solid #278451;
+  background: #f0f8f2;
+}
+.claim-next-action.case-closed .claim-next-heading { margin-bottom: 20px; }
+.claim-next-action.case-closed .eyebrow { margin-bottom: 8px; color: #287347; }
+.claim-next-action.case-closed h2 { margin-bottom: 8px; }
+.claim-next-action.case-closed .closed-case-meta { display: grid; gap: 8px; margin: 0 0 22px; }
+.claim-next-action.case-closed .closed-case-meta p { margin: 0; }
+.claim-next-action.case-closed .claim-post-save,
+.claim-next-action.case-closed .claim-closed-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 14px; margin-top: 24px; }
+.claim-next-action.case-closed .claim-post-save > p { margin: 0 auto 0 0; }
+.claim-next-action.case-closed form { margin: 0; }
+.claim-next-action.case-closed .reopen-case-button { background: #145b3b; color: #fff; }
+.claim-next-action.case-closed .reopen-case-button:hover { background: #0e482e; }
+.claim-action-preview { line-height: 1.55; }
+.claim-action-preview > .eyebrow { margin: 0 0 10px; }
+.claim-action-preview > h1 { line-height: 1.2; margin: 0 0 26px; }
+.claim-action-preview > p { margin: 0 0 20px; }
+.claim-action-preview > h2 { margin: 30px 0 13px; line-height: 1.3; }
+.claim-action-preview > dl { display: grid; gap: 14px; margin: 0 0 24px; }
+.claim-action-preview > dl > div { display: grid; grid-template-columns: minmax(110px, 150px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.claim-action-preview > dl dt,
+.claim-action-preview > dl dd { margin: 0; }
+.claim-action-preview > dl dd { overflow-wrap: anywhere; }
+.claim-action-preview > form { margin-top: 28px; }
+.claim-action-preview > form .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+@media (max-width: 600px) {
+  .claim-action-preview > dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
 .page-title > a {
   color: #1c6480;
@@ -390,6 +466,9 @@ textarea {
 .steps li > strong.search-not-found {
   color: #b42318;
 }
+.steps li > strong.search-partner-requested {
+  color: #1d6684;
+}
 .steps li > strong.search-complete,
 .steps li > strong.final-resolution-title {
   color: #16734c;
@@ -419,6 +498,70 @@ main:has(.persistent-sections) > .persistent-sections {
 }
 main:has(.persistent-sections) > .history {
   order: 3;
+}
+main:has(.persistent-sections) > #partner-handoff {
+  order: 3;
+}
+.handoff-latest-result {
+  margin: 20px 0;
+  padding: 18px 20px;
+  border: 1px solid #a5c2d1;
+  border-inline-start: 6px solid #1d6684;
+  border-radius: 12px;
+  background: #edf7fb;
+}
+.handoff-result-complete { border-color: #89c5a1; border-inline-start-color: #218253; background: #edf8f1; }
+.handoff-result-not-found { border-color: #e2b6ad; border-inline-start-color: #b43a2d; background: #fff3f0; }
+.handoff-result-in-progress { border-color: #a5c2d1; border-inline-start-color: #1d6684; background: #edf7fb; }
+.handoff-result-update { border-color: #a5c2d1; border-inline-start-color: #1d6684; background: #edf7fb; }
+.handoff-result-waiting { border-color: #dfc27b; border-inline-start-color: #a87814; background: #fff8e7; }
+.handoff-result-closed,
+.handoff-result-none { border-color: #d2dce1; border-inline-start-color: #70828d; background: #f4f6f7; }
+.handoff-latest-result .eyebrow { margin: 0 0 5px; color: #345e72; }
+.handoff-latest-result h3 { margin: 0 0 5px; font-size: 22px; }
+.handoff-result-meta { margin: 0; color: #526b78; font-size: 14px; }
+.handoff-status-message { margin: 12px 0 0; max-width: 70ch; color: #425e6d; }
+.handoff-latest-result .partner-handoff-note { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid #c5d8e0; white-space: pre-wrap; }
+.handoff-history { margin: 18px 0; border-top: 1px solid #d9e3e8; padding-top: 14px; }
+.handoff-history summary { cursor: pointer; color: #28566b; font-weight: 700; margin-bottom: 12px; }
+.handoff-history-table-wrap { border: 1px solid #d9e3e8; border-radius: 9px; }
+.handoff-correspondence-table { min-width: 760px; }
+.handoff-correspondence-table th { padding: 11px 14px; }
+.handoff-correspondence-table td { padding: 13px 14px; border-top: 1px solid #e5ecef; vertical-align: top; }
+.handoff-correspondence-table tbody tr:nth-child(even) { background: #f8fafb; }
+.handoff-correspondence-table td:first-child { min-width: 165px; white-space: nowrap; color: #526b78; }
+.handoff-correspondence-table td:nth-child(2) { min-width: 150px; }
+.handoff-correspondence-table td:nth-child(3) { min-width: 190px; overflow-wrap: anywhere; }
+.handoff-correspondence-table td:last-child { min-width: 280px; white-space: pre-wrap; color: #344f5d; }
+#partner-handoff > p { margin-block: 18px; }
+#partner-handoff > .partner-handoff-collapsed > summary { color: #1b2d3c; font-size: 1.35rem; font-weight: 700; padding-block: 4px; }
+#partner-handoff .partner-handoff-collapsed-content { padding-top: 18px; }
+#partner-handoff > details { margin-block: 22px; }
+#partner-handoff > .partner-handoff-collapsed { margin-block: 0; }
+#partner-handoff > details > summary { padding-block: 4px; }
+#partner-handoff .partner-handoff-form { margin-block: 18px 24px; }
+#partner-handoff .partner-handoff-form label { margin-bottom: 20px; }
+#partner-handoff .partner-handoff-form button { margin-top: 6px; }
+#partner-handoff .partner-handoff-form p { margin: 14px 0 18px; }
+#partner-handoff .partner-settings { margin-block: 24px 30px; padding: 22px; border: 1px solid #d9e3e8; border-radius: 12px; background: #f8fafb; }
+#partner-handoff .partner-settings-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 22px; align-items: start; }
+#partner-handoff .partner-settings-form label { margin: 0; }
+#partner-handoff .partner-settings-form label:nth-of-type(3) { grid-column: 1 / -1; }
+#partner-handoff .partner-settings-form .checkbox-label,
+#partner-handoff .partner-settings-form button { justify-self: start; }
+#partner-handoff .partner-settings-form .checkbox-label { grid-column: 1 / -1; }
+#partner-handoff .partner-settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 22px; }
+#partner-handoff .partner-settings-actions .partner-handoff-form { margin: 0; }
+#partner-handoff .partner-settings-actions button { margin-top: 0; }
+#partner-handoff .partner-settings-help { margin: 12px 0 0; }
+#partner-handoff .partner-settings-form small { display: block; margin-top: 7px; }
+#partner-handoff > .handoff-active-link { margin-block: 24px 12px; }
+#partner-handoff .handoff-history { margin-block: 22px 26px; }
+@media (max-width: 700px) {
+  #partner-handoff .partner-settings { padding: 16px; }
+  #partner-handoff .partner-settings-form { grid-template-columns: minmax(0, 1fr); }
+  #partner-handoff .partner-settings-form label:nth-of-type(3),
+  #partner-handoff .partner-settings-form .checkbox-label { grid-column: auto; }
 }
 .history summary {
   cursor: pointer;
