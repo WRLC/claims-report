@@ -3,6 +3,7 @@ require __DIR__.'/src/bootstrap.php';
 require_once __DIR__.'/src/claims-worklist.php';
 require_once __DIR__.'/src/claim-next-action.php';
 require_once __DIR__.'/src/alma-search-hint.php';
+require_once __DIR__.'/src/claim-action-preview.php';
 require_once __DIR__.'/src/claim-duplicates.php';
 
 $queueReturn=claims_queue_return_path($_GET['return']??null);
@@ -153,6 +154,32 @@ function alma_institution_id(string $member,int $fallback): int {
 
 if($_SERVER['REQUEST_METHOD']==='POST'){
     csrf_check();$action=(string)($_POST['action']??'');
+    $casePreview=null;$restoreIntake=false;$reviewedWarning=false;
+    if(in_array($action,['confirm_case_preview','cancel_case_preview'],true)){
+        if(!can_edit()||($id&&!$case)){http_response_code(403);exit('Access denied.');}
+        $entry=claim_preview_take($_SESSION,$_POST['preview_token']??null,(int)user()['id'],$id,$case,time());
+        if(!$entry){flash('The preview expired or the case changed. Review the current details again.','error');redirect(claims_case_path($id,$queueReturn));}
+        $reviewedWarning=($_POST['confirm_checkin_warning']??'')==='1';
+        $_POST=$entry['post'];
+        if($action==='cancel_case_preview'){
+            if($id)redirect(claims_case_path($id,$queueReturn));
+            $restoreIntake=$selectedItem=true;
+            $selectedInstitutionId=can_manage_all_submissions()?(int)($_POST['institution_id']??tenant_id()):tenant_id();
+            if(in_array($_POST['loan_classification_status']??'', ['confirmed','unconfirmed'],true)){
+                $loanClassification=[
+                    'category'=>(string)($_POST['loan_classification_category']??''),
+                    'status'=>(string)$_POST['loan_classification_status'],
+                    'reason'=>(string)($_POST['loan_classification_reason']??''),
+                    'lending_identifier'=>(string)($_POST['alma_lending_identifier']??''),
+                    'partner_matched'=>trim((string)($_POST['partner_name']??''))!=='',
+                ];
+            }
+            $action='restore_intake';
+        }else{
+            $casePreview=$entry;
+            $action=(string)($_POST['action']??'');
+        }
+    }
     if($action==='lookup'){
         if(!can_edit()){http_response_code(403);exit('Access denied.');}
         $patronId=trim((string)($_POST['patron_primary_id']??''));[$p,$message]=populate_patron($patronId,true);$progressiveLookup=true;
@@ -199,6 +226,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             flash('This form was already submitted. Start a fresh intake to open another case.','error');
             redirect(claims_case_path(0,$queueReturn));
         }
+        $openPlan=claim_preview_plan('open',['item_title'=>$title,'patron_email'=>trim((string)($_POST['patron_email']??'')),'patron_notice_channel'=>$channel,'partner_email'=>$partnerEmail,'partner_notify_email'=>$partnerNotify?1:0],$assignedStaff);
+        if(!$casePreview||!hash_equals($casePreview['plan'],claim_preview_fingerprint($openPlan)))claim_render_preview('open',$openPlan,null,$queueReturn);
         $public=strtoupper(bin2hex(random_bytes(6)));$ptoken=$partnerNotify&&$partnerEmail!==''?bin2hex(random_bytes(32)):null;$pstatus=$loan==='local'?'not_required':'requested';$search1Due=date('Y-m-d',strtotime('+1 week'));$search2Due=date('Y-m-d',strtotime('+2 weeks'));$search3Due=date('Y-m-d',strtotime('+3 weeks'));$search4Due=date('Y-m-d',strtotime('+4 weeks'));$next=$search1Due;
         $insertColumns=['public_id','institution_id','created_by','assigned_to','patron_primary_id','patron_name','patron_email','item_barcode','item_mms_id','item_title','item_author','loan_type','partner_name','partner_email','partner_notify_email','partner_status','partner_requested_at','partner_token_hash','partner_token_expires_at','stage','search_1_due_at','search_2_due_at','search_3_due_at','search_4_due_at','next_action_at','opened_at','patron_notice_channel'];
         $insertValues=[$public,$institutionId,user()['id'],$assign?:null,$patronId,$patronName,trim((string)($_POST['patron_email']??'')),$barcode,trim((string)($_POST['item_mms_id']??'')),$title,trim((string)($_POST['item_author']??'')),$loan,$partnerName,$partnerEmail,$partnerNotify?1:0,$pstatus,$ptoken?gmdate('Y-m-d H:i:s'):null,$ptoken?hash('sha256',$ptoken):null,$ptoken?gmdate('Y-m-d H:i:s',strtotime('+90 days')):null,'search_1',$search1Due,$search2Due,$search3Due,$search4Due,$next,gmdate('Y-m-d H:i:s'),$channel];
@@ -254,41 +283,63 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         }
         if($n===0&&$case['stage']==='search_1')$n=1;
         if($n<1||$n>4||!in_array($status,['not_found','complete'],true)){flash('Choose a valid search status.','error');redirect(claims_case_path($id,$queueReturn,$quickSearch?[]:['edit_search'=>$n]));}
-        if($status==='complete'&&empty($_POST['item_checkin_confirmed'])){
-            $itemStatus=alma_item_checkin_status($case);
-            if(($itemStatus['state']??'unknown')!=='checked_in'){
-                render_start('Confirm item check-in');
-                echo '<section class="card"><p class="eyebrow">Before closing this case</p><h1>Check the item in Alma</h1>';
-                if(($itemStatus['state']??'unknown')==='checked_out')echo '<p><strong>Alma still shows this item as checked out to the patron on this claim.</strong> Make sure the item has been checked in before closing the case.</p>';
-                elseif(($itemStatus['state']??'unknown')==='checked_out_other_patron')echo '<p><strong>Alma shows this item is checked out to another patron.</strong> Confirm the barcode and item association before closing this case.</p>';
-                else echo '<p><strong>Alma could not confirm that this item has been checked in.</strong> '.h($itemStatus['message']??'Check the item status before closing the case.').' Make sure the item has been checked in before closing the case.</p>';
-                echo '<form method="post"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="save_search"><input type="hidden" name="search_number" value="'.$n.'"><input type="hidden" name="search_status" value="complete"><input type="hidden" name="search_note" value="'.h($note).'"><input type="hidden" name="search_due_date" value="'.h(trim((string)($_POST['search_due_date']??''))).'"><input type="hidden" name="search_due_number" value="'.(int)($_POST['search_due_number']??$n).'"><input type="hidden" name="item_checkin_confirmed" value="1">'.($quickSearch?'<input type="hidden" name="quick_search" value="1">':'').'<div class="actions"><button>Continue and close case</button><a class="button secondary" href="'.h(claims_case_path($id,$queueReturn,$quickSearch?[]:['edit_search'=>$n])).'">Return to case</a></div></form></section>';
-                render_end();exit;
+        $isFinal=$status==='complete'||($n===4&&$status==='not_found');
+        if($isFinal){
+            if($case['stage']==='closed'){flash('This case is already closed. Reopen it before recording a new outcome.','error');redirect(claims_case_path($id,$queueReturn));}
+            $kind=$status==='complete'?'close_found':'close_not_found';
+            $closePlan=claim_preview_plan($kind,$case);
+            $closePlan['outcome']=$status==='complete'?'Item found':'Item not found';
+            $closePlan['partner_notes']=$note!==''&&(int)$case['partner_notify_email']===1&&trim((string)$case['partner_email'])!=='';
+            $closureCheckin=$status==='complete'?alma_item_checkin_status($case):null;
+            $warning=null;
+            if($closureCheckin&&($closureCheckin['state']??'unknown')!=='checked_in'){
+                $warning=match($closureCheckin['state']??'unknown'){
+                    'checked_out'=>'Alma still shows this item checked out to the patron on the claim. Verify the check-in before confirming.',
+                    'checked_out_other_patron'=>'Alma shows a different borrower. Verify the barcode and item association before confirming.',
+                    default=>'Alma could not confirm check-in. Verify the item in Alma before confirming.',
+                };
+            }
+            $closePlan['checkin_warning']=$warning;
+            if(!$casePreview||($warning!==null&&!$reviewedWarning)||!hash_equals($casePreview['plan'],claim_preview_fingerprint($closePlan)))claim_render_preview($kind,$closePlan,$case,$queueReturn,$warning);
+        }
+        $oldStatus=search_status($case,$n);$nextStage=$isFinal?'closed':($n<4?'search_'.($n+1):'closed');$resolution=$isFinal?($status==='complete'?'complete':'not_found'):'';$closed=$isFinal?gmdate('Y-m-d H:i:s'):null;$next=$isFinal?null:($case['search_'.($n+1).'_due_at']??gmdate('Y-m-d',strtotime('+'.($n+1).' weeks')));
+        if($isFinal){
+            db()->beginTransaction();
+            $row=db()->prepare('SELECT id FROM claims_cases WHERE id=? FOR UPDATE');$row->execute([$id]);
+            $fresh=case_by_id($id);
+            if(!$fresh||!hash_equals($casePreview['fingerprint'],claim_preview_fingerprint($fresh))){
+                db()->rollBack();flash('Case details changed. Review the current details again.','error');redirect(claims_case_path($id,$queueReturn));
             }
         }
-        $oldStatus=search_status($case,$n);$isFinal=$status==='complete'||($n===4&&$status==='not_found');$nextStage=$isFinal?'closed':($n<4?'search_'.($n+1):'closed');$resolution=$isFinal?($status==='complete'?'complete':'not_found'):'';$closed=$isFinal?gmdate('Y-m-d H:i:s'):null;$next=$isFinal?null:($case['search_'.($n+1).'_due_at']??gmdate('Y-m-d',strtotime('+'.($n+1).' weeks')));
         $finalOnly=$quickSearch&&$case['stage']==='resolution';
         if($finalOnly){
             $q=db()->prepare("UPDATE claims_cases SET stage='closed',resolution=?,resolution_note=?,closed_at=?,next_action_at=NULL WHERE id=? AND institution_id=? AND stage='resolution'");
             $q->execute([$resolution,$note,$closed,$id,(int)$case['institution_id']]);
-            if($q->rowCount()!==1){flash('The case has moved to a different step. Review the current action before saving.','error');redirect(claims_case_path($id,$queueReturn));}
+            if($q->rowCount()!==1){if(db()->inTransaction())db()->rollBack();flash('The case has moved to a different step. Review the current action before saving.','error');redirect(claims_case_path($id,$queueReturn));}
         }else{
-        $q=db()->prepare("UPDATE claims_cases SET search_{$n}_at=COALESCE(search_{$n}_at,UTC_TIMESTAMP()),search_{$n}_by=?,search_{$n}_result=?,search_{$n}_status=?,stage=?,resolution=?,resolution_note=?,closed_at=?,next_action_at=? WHERE id=? AND institution_id=?".($quickSearch?" AND stage=?":""));$args=[user()['id'],$note,$status,$nextStage,$resolution,$isFinal?$note:null,$closed,$next,$id,(int)$case['institution_id']];if($quickSearch)$args[]=$case['stage'];$q->execute($args);if($quickSearch&&$q->rowCount()!==1){flash('The case has moved to a different step. Review the current action before saving.','error');redirect(claims_case_path($id,$queueReturn));}$editedDue=trim((string)($_POST['search_due_date']??''));if($editedDue!==''&&preg_match('/^\d{4}-\d{2}-\d{2}$/',$editedDue)){$dueUpdate=db()->prepare("UPDATE claims_cases SET search_{$n}_due_at=? WHERE id=? AND institution_id=?");$dueUpdate->execute([$editedDue,$id,(int)$case['institution_id']]);}
+        $q=db()->prepare("UPDATE claims_cases SET search_{$n}_at=COALESCE(search_{$n}_at,UTC_TIMESTAMP()),search_{$n}_by=?,search_{$n}_result=?,search_{$n}_status=?,stage=?,resolution=?,resolution_note=?,closed_at=?,next_action_at=? WHERE id=? AND institution_id=?".(($quickSearch||$isFinal)?" AND stage=?":""));$args=[user()['id'],$note,$status,$nextStage,$resolution,$isFinal?$note:null,$closed,$next,$id,(int)$case['institution_id']];if($quickSearch||$isFinal)$args[]=$case['stage'];$q->execute($args);if(($quickSearch||$isFinal)&&$q->rowCount()!==1){if(db()->inTransaction())db()->rollBack();flash('The case has moved to a different step. Review the current action before saving.','error');redirect(claims_case_path($id,$queueReturn));}$editedDue=trim((string)($_POST['search_due_date']??''));if($editedDue!==''&&preg_match('/^\d{4}-\d{2}-\d{2}$/',$editedDue)){$dueUpdate=db()->prepare("UPDATE claims_cases SET search_{$n}_due_at=? WHERE id=? AND institution_id=?");$dueUpdate->execute([$editedDue,$id,(int)$case['institution_id']]);}
         }
-        $case=case_by_id($id);event($id,$finalOnly?'resolution':'search_'.$n,($finalOnly?'Resolution recorded':('Search '.$n.' completed')).($status==='complete'?': item found':': item not found'),['note'=>$note,'previous_status'=>$oldStatus]);
+        $case=case_by_id($id);
+        if($isFinal)db()->commit();
+        event($id,$finalOnly?'resolution':'search_'.$n,($finalOnly?'Resolution recorded':('Search '.$n.' completed')).($status==='complete'?': item found':': item not found'),['note'=>$note,'previous_status'=>$oldStatus]);
         $caseUrl=app_url().'/case.php?id='.(int)$case['id'];$almaNote='WRLC Claims Returned Case - '.$case['public_id']."\nSearch Notes: ".($note!==''?$note:'(No search notes entered)')."\nStep: ".($finalOnly?'Final resolution':'Search '.$n)."\nCase URL: ".$caseUrl;$nr=alma_append_claim_note($case,$almaNote);event($id,'alma_note',$nr['ok']?'Updated Alma user note':'Alma note update not completed',['ok'=>$nr['ok'],'skipped'=>$nr['skipped']??false,'error'=>$nr['error']??'']);
         $partnerUpdate=($finalOnly?"Resolution update: ":"Search {$n} update: ").($status==='complete'?'item found':'item not found').".";
         if($note!=='')$partnerUpdate.="\nStaff notes: {$note}";
         if($isFinal)$partnerUpdate.="\nCase outcome: ".($resolution==='complete'?'item found':'item not found').'.';
         notify_partner_update($case,'Partner search update: '.$case['item_title'],$partnerUpdate);
-        if($status==='complete'){$closureCheckin=alma_item_checkin_status($case);$closedText=match($closureCheckin['state']??'unknown'){'checked_in'=>'Good news—we found your item, and Alma now shows it as checked in. Your account has been updated. Thank you for your patience while we looked into this.','checked_out'=>'Good news—we found your item. Alma still shows it as checked out to your account, so it may not yet be reflected as returned. Please contact your library so staff can confirm its return and help update your account.','checked_out_other_patron'=>'Good news—we found your item. Alma shows it is currently checked out to a different patron. Please contact your library if you have questions.','not_confirmed'=>'Good news—we found your item. Alma does not currently confirm that it has been checked in. Please contact your library if your account still shows a charge or if you have questions.','unknown'=>'Good news—we found your item. We could not confirm its check-in status in Alma, so please contact your library if your account still shows a charge or if you have questions.',default=>'Good news—we found your item. Please contact your library if your account still shows a charge or if you have questions.'};$closedNote=alma_append_claim_note($case,patron_notice_text($case,$closedText));event($id,'alma_note',$closedNote['ok']?'Added case closure note to Alma':'Case closure note not added to Alma',['ok'=>$closedNote['ok'],'already_present'=>$closedNote['already_present']??false,'skipped'=>$closedNote['skipped']??false,'error'=>$closedNote['error']??'']);notice_message($case,$closedText);}elseif($isFinal){$closedText='Thank you for your patience while we searched for your item. Unfortunately, we were unable to locate it. Any applicable lost-item replacement charges remain in place. If you think this result is incorrect or have questions, please contact your library—we are happy to help.';$closedNote=alma_append_claim_note($case,patron_notice_text($case,$closedText));event($id,'alma_note',$closedNote['ok']?'Added case closure note to Alma':'Case closure note not added to Alma',['ok'=>$closedNote['ok'],'already_present'=>$closedNote['already_present']??false,'skipped'=>$closedNote['skipped']??false,'error'=>$closedNote['error']??'']);notice_message($case,$closedText);}
+        if($status==='complete'){$closedText=match($closureCheckin['state']??'unknown'){'checked_in'=>'Good news—we found your item, and Alma now shows it as checked in. Your account has been updated. Thank you for your patience while we looked into this.','checked_out'=>'Good news—we found your item. Alma still shows it as checked out to your account, so it may not yet be reflected as returned. Please contact your library so staff can confirm its return and help update your account.','checked_out_other_patron'=>'Good news—we found your item. Alma shows it is currently checked out to a different patron. Please contact your library if you have questions.','not_confirmed'=>'Good news—we found your item. Alma does not currently confirm that it has been checked in. Please contact your library if your account still shows a charge or if you have questions.','unknown'=>'Good news—we found your item. We could not confirm its check-in status in Alma, so please contact your library if your account still shows a charge or if you have questions.',default=>'Good news—we found your item. Please contact your library if your account still shows a charge or if you have questions.'};$closedNote=alma_append_claim_note($case,patron_notice_text($case,$closedText));event($id,'alma_note',$closedNote['ok']?'Added case closure note to Alma':'Case closure note not added to Alma',['ok'=>$closedNote['ok'],'already_present'=>$closedNote['already_present']??false,'skipped'=>$closedNote['skipped']??false,'error'=>$closedNote['error']??'']);notice_message($case,$closedText);}elseif($isFinal){$closedText='Thank you for your patience while we searched for your item. Unfortunately, we were unable to locate it. Any applicable lost-item replacement charges remain in place. If you think this result is incorrect or have questions, please contact your library—we are happy to help.';$closedNote=alma_append_claim_note($case,patron_notice_text($case,$closedText));event($id,'alma_note',$closedNote['ok']?'Added case closure note to Alma':'Case closure note not added to Alma',['ok'=>$closedNote['ok'],'already_present'=>$closedNote['already_present']??false,'skipped'=>$closedNote['skipped']??false,'error'=>$closedNote['error']??'']);notice_message($case,$closedText);}
         flash($isFinal?'Case completed.':'Search '.$n.' saved.');
         redirect(claims_case_path($id,$queueReturn,['saved'=>'search']));
     }elseif($action==='reopen'){
         if(!$case||!can_edit()){http_response_code(403);exit('Access denied.');}
-        $reopened=claim_intake_with_institution_lock(db(),(int)$case['institution_id'],static function(PDO $pdo) use($id): array {
+        if($case['stage']!=='closed'){flash('This case is already open.');redirect(claims_case_path($id,$queueReturn));}
+        $reopenPlan=claim_preview_plan('reopen',$case);
+        if(!$casePreview||!hash_equals($casePreview['plan'],claim_preview_fingerprint($reopenPlan)))claim_render_preview('reopen',$reopenPlan,$case,$queueReturn);
+        $reopened=claim_intake_with_institution_lock(db(),(int)$case['institution_id'],static function(PDO $pdo) use($id,$casePreview): array {
+            $row=$pdo->prepare('SELECT id FROM claims_cases WHERE id=? FOR UPDATE');$row->execute([$id]);
             $current=case_by_id($id);
             if(!$current||$current['stage']!=='closed')return ['unchanged'=>true];
+            if(!hash_equals($casePreview['fingerprint'],claim_preview_fingerprint($current)))return ['stale'=>true];
             $open=claim_intake_find_open($pdo,(int)$current['institution_id'],(string)($current['item_barcode']??''));
             if($open)return ['open'=>$open];
             $nextStage='resolution';
@@ -300,7 +351,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             }
             $q=$pdo->prepare("UPDATE claims_cases SET stage=?,resolution='',resolution_note=NULL,closed_at=NULL,next_action_at=?,partner_status=IF(partner_status='complete','in_progress',partner_status) WHERE id=? AND institution_id=? AND stage='closed'");
             $q->execute([$nextStage,$next,$id,(int)$current['institution_id']]);
-            return $q->rowCount()?['stage'=>$nextStage]:['unchanged'=>true];
+            return $q->rowCount()?['stage'=>$nextStage,'case'=>case_by_id($id)]:['unchanged'=>true];
         });
         if(isset($reopened['open'])){
             $otherId=(int)$reopened['open']['id'];
@@ -311,11 +362,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             flash('Could not reopen this case. Check with the owning institution.','error');
             redirect(claims_case_path($id,$queueReturn));
         }
+        if(isset($reopened['stale'])){flash('Case details changed. Review the current details again.','error');redirect(claims_case_path($id,$queueReturn));}
         if(isset($reopened['unchanged'])){
             flash('This case is already open. No additional notices were sent.');
             redirect(claims_case_path($id,$queueReturn));
         }
-        $case=case_by_id($id);event($id,'reopened','Case reopened',['stage'=>$reopened['stage']]);notify_partner_update($case,'Claims Returned search reopened: '.$case['item_title'],'The Claims Returned search was reopened. Searching will continue.');notice_message($case,'The Claims Returned case has been reopened and the search will continue.');flash('Case reopened.');redirect('case.php?id='.$id);
+        $case=$reopened['case'];event($id,'reopened','Case reopened',['stage'=>$reopened['stage']]);notify_partner_update($case,'Claims Returned search reopened: '.$case['item_title'],'The Claims Returned search was reopened. Searching will continue.');notice_message($case,'The Claims Returned case has been reopened and the search will continue.');flash('Case reopened.');redirect('case.php?id='.$id);
     }elseif($action==='delete'){
         if(!$case||!can_manage_all_submissions()){http_response_code(403);exit('Access denied.');}
         if((string)($_POST['confirm_delete']??'')!=='DELETE'){flash('Type DELETE to confirm case removal.','error');redirect('case.php?id='.$id);}
@@ -376,10 +428,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 }
 
 if(!$case&&$id){http_response_code(404);exit('Case not found.');}
+$restoreIntake=$restoreIntake??false;
 $caseTypeOptions='';if($case){foreach(['local'=>'Local','CLS'=>'CLS','P2P'=>'P2P','ILL'=>'ILL'] as $value=>$label)$caseTypeOptions.='<option value="'.h($value).'"'.($case['loan_type']===$value?' selected':'').'>'.h($label).'</option>';}
-$createLoanValue=(string)($_POST['loan_type']??'local');if($selectedItem&&(!$loanClassification||$loanClassification['status']!=='confirmed'))$createLoanValue='';
+$createLoanValue=(string)($_POST['loan_type']??'local');if(!$restoreIntake&&$selectedItem&&(!$loanClassification||$loanClassification['status']!=='confirmed'))$createLoanValue='';
 $createTypeField='<label>Case type<select name="loan_type" class="case-type-select case-type-'.case_type_key($createLoanValue).'" data-case-type-select>';if($createLoanValue==='')$createTypeField.='<option value="" selected>Select a case type</option>';foreach(['local'=>'Local','CLS'=>'CLS','P2P'=>'P2P','ILL'=>'ILL'] as $value=>$label)$createTypeField.='<option value="'.h($value).'"'.($createLoanValue===$value?' selected':'').'>'.h($label).'</option>';$createTypeField.='</select></label>';
-$createPartnerEmail=trim((string)($_POST['partner_email']??''));if(!array_key_exists('partner_email',$_POST))$createPartnerEmail=resource_sharing_contact_email((string)($_POST['partner_name']??''),$createLoanValue);$partnerNotifyDefault=$createLoanValue!==''&&$createLoanValue!=='local'&&$createPartnerEmail!=='';$createPartnerEmailAuto=($_POST['action']??'')==='select_item'?$createPartnerEmail:'';
+$createPartnerEmail=trim((string)($_POST['partner_email']??''));if(!array_key_exists('partner_email',$_POST))$createPartnerEmail=resource_sharing_contact_email((string)($_POST['partner_name']??''),$createLoanValue);$partnerNotifyDefault=$restoreIntake?isset($_POST['partner_notify_email']):($createLoanValue!==''&&$createLoanValue!=='local'&&$createPartnerEmail!=='');$createPartnerEmailAuto=($_POST['action']??'')==='select_item'?$createPartnerEmail:'';
 $createPartnerFields=partner_institution_field((string)($_POST['partner_name']??''),false,$createLoanValue==='CLS').'<label>Partner email<input id="partner-email-field" type="text" inputmode="email" name="partner_email" value="'.h($createPartnerEmail).'" data-auto-partner-email="'.h($createPartnerEmailAuto).'"><small class="muted">Enter one or more email addresses separated by commas.</small></label><label class="checkbox-label"><input type="checkbox" name="partner_notify_email" value="1"'.($partnerNotifyDefault?' checked':'').'> Email partner the search request</label>';
 if($selectedItem&&$loanClassification){$hint='';if($loanClassification['status']==='confirmed')$hint='Alma classified this loan as '.strtoupper((string)$loanClassification['category']).'. '.$loanClassification['reason'];else $hint='Alma could not confirm the case type. Choose it manually. '.$loanClassification['reason'];if($loanClassification['category']!=='local'&&!empty($loanClassification['lending_identifier'])&&!$loanClassification['partner_matched'])$hint.=' Alma lending identifier: '.$loanClassification['lending_identifier'].'.';$createPartnerFields.='<p class="muted loan-classification-hint">'.h($hint).'</p><input type="hidden" name="loan_classification_category" value="'.h($loanClassification['category']??'').'"><input type="hidden" name="loan_classification_status" value="'.h($loanClassification['status']).'"><input type="hidden" name="loan_classification_reason" value="'.h($loanClassification['reason']).'"><input type="hidden" name="alma_lending_identifier" value="'.h($loanClassification['lending_identifier']).'">';}
 $customPatronNoteForm='';
@@ -391,10 +444,10 @@ $createStaffField='';
 if(!$case&&$selectedItem){
     $createStaffQuery=db()->prepare("SELECT u.id,u.display_name,i.name institution_name FROM users u JOIN institutions i ON i.id=u.institution_id WHERE u.active=1 AND i.active=1 ORDER BY CASE WHEN LOWER(i.name)='scf' THEN 'WRLC' ELSE i.name END,SUBSTRING_INDEX(TRIM(u.display_name),' ',-1),u.display_name");$createStaffQuery->execute();
     $createStaffField='<label>Assigned staff<select name="assigned_to"><option value="">Unassigned</option>';
-    foreach($createStaffQuery->fetchAll() as $candidate)$createStaffField.='<option value="'.(int)$candidate['id'].'">'.h($candidate['display_name']).' — '.h(institution_label((string)$candidate['institution_name'])).'</option>';
+    foreach($createStaffQuery->fetchAll() as $candidate)$createStaffField.='<option value="'.(int)$candidate['id'].'"'.((int)($_POST['assigned_to']??0)===(int)$candidate['id']?' selected':'').'>'.h($candidate['display_name']).' — '.h(institution_label((string)$candidate['institution_name'])).'</option>';
     $createStaffField.='</select></label>';
 }
-ob_start(static function(string $output) use ($case,$caseTypeOptions,$createStaffField,$createInstitutionField,$customPatronNoteForm,$partnerFields,$createTypeField,$createPartnerFields): string {
+ob_start(static function(string $output) use ($case,$caseTypeOptions,$createStaffField,$createInstitutionField,$customPatronNoteForm,$partnerFields,$createTypeField,$createPartnerFields,$restoreIntake): string {
     $output=str_replace('Save Search 0','Save Search 1',$output);
     if(!$case){
         $output=preg_replace('/<section class="card"><h2>Patron notes<\/h2>(.*?)<\/section>/s','<section class="card patron-notes"><h2>Patron notes</h2>$1</section>',$output,1);
@@ -406,7 +459,7 @@ ob_start(static function(string $output) use ($case,$caseTypeOptions,$createStaf
         $output=str_replace('<label>Loan channel<select name="loan_type"><option value="local">Local</option><option value="CLS">CLS</option><option value="P2P">P2P</option><option value="ILL">ILL</option></select></label>',$createTypeField,$output);
         $output=str_replace('<div class="form-section"><h2>Workflow and notifications</h2>','<div class="form-section workflow-section"><h2>Workflow and notifications</h2>'.$createStaffField,$output);
         $output=str_replace('<label>Patron notices<select name="patron_notice_channel"><option value="email">Email</option><option value="none">Manual / none</option></select></label>','',$output);
-        $output=preg_replace_callback('/<div class="two">(<label>Patron email<input type="email" name="patron_email" value="[^"]*"><\/label>)<\/div>/',static fn($match)=>'<div class="two patron-email-row">'.$match[1].'<label class="checkbox-label"><input type="checkbox" name="patron_notice_email" value="1" checked> Email updates to patron</label></div>',$output,1);
+        $output=preg_replace_callback('/<div class="two">(<label>Patron email<input type="email" name="patron_email" value="[^"]*"><\/label>)<\/div>/',static fn($match)=>'<div class="two patron-email-row">'.$match[1].'<label class="checkbox-label"><input type="checkbox" name="patron_notice_email" value="1"'.((!$restoreIntake||isset($_POST['patron_notice_email']))?' checked':'').'> Email updates to patron</label></div>',$output,1);
         $output=str_replace('<div class="two"><label>Partner library<input name="partner_name"></label><label>Partner email<input type="email" name="partner_email"></label></div>',$createPartnerFields,$output);
     }
     if($case){$output=str_replace('</select></label><label>Next search date','</select></label><label>Case type<select name="loan_type" class="case-type-select case-type-'.case_type_key((string)$case['loan_type']).'" data-case-type-select>'.$caseTypeOptions.'</select></label><label>Next search date',$output);$output=str_replace('<section class="card history"><h2>Activity history</h2><ul>','<details class="card history"><summary>Activity history</summary><ul>',$output);$output=str_replace('</ul></section>','</ul></details>',$output);$active=(int)substr((string)$case['stage'],7);if($active>=1&&$active<=4){$due=(string)($case['search_'.$active.'_due_at']??'');$dueValue=$due?date('Y-m-d',strtotime($due)):'';$needle='<label>Search notes<textarea name="search_note" rows="5"></textarea></label><button>Save Search '.$active;$replacement='<label>Search notes<textarea name="search_note" rows="5"></textarea></label><input type="hidden" name="search_due_number" value="'.$active.'"><label>Search '.$active.' due date<input type="date" name="search_due_date" value="'.$dueValue.'"></label><button>Save Search '.$active;$output=str_replace($needle,$replacement,$output);}for($n=1;$n<=4;$n++){$status=h(search_label(search_status($case,$n)));$needle='<strong>Search '.$n.'</strong><span class="step-status">'.$status.'</span>';$due=(string)($case['search_'.$n.'_due_at']??'');$dueLabel=$due?date('M j, Y',strtotime($due)):'—';$output=str_replace($needle,'<strong>Search '.$n.'</strong><span class="step-status">'.$status.'</span><span class="step-due">Due '.h($dueLabel).'</span>',$output);}$output=preg_replace('/<label>Next search date<input type="date" name="next_action_at"[^>]*><\/label>/','',$output);}

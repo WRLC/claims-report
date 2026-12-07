@@ -46,6 +46,8 @@ The queue starts with actionable cases and includes My cases, Due now, Waiting o
 
 Active staff cases also show **Where to look next**, a read-only Alma lookup with the item's owning library, shelving information, call number, and a search cue based on the process status. Shelving data is not a live position or proof of a physical return. Missing fields remain unknown; the public case links do not receive this card or its data.
 
+Opening, closing, and reopening a case require a staff-only preview of the intended email recipients and Alma note behavior. An unconfirmed or canceled preview does not change the case or send notices. Confirmations expire after ten minutes and are invalidated if the case changes. Ordinary nonfinal searches keep their existing workflow.
+
 **Existing installations:** before enabling action receipts, apply `migrations/2026-12-07-case-action-receipts.sql` to the Claims Tracker database using your normal migration account. A fresh installation already includes this table in `schema.sql`. Receipts are prospective and do not replay old notices. A case save, Alma note verification, and mail-server handoff are separate outcomes. Retry targets only a known failed operation while its context is still current. A mail handoff is not delivery confirmation. For an interrupted or unknown outcome, verify the destination before doing anything manually. Treat retained failed retry data as case data under the institution's retention policy.
 
 ## User accounts
