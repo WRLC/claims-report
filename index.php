@@ -28,9 +28,9 @@ $returnPath=claims_queue_url($filters);
 $openUrl='case.php?'.http_build_query(['return'=>$returnPath],'','&',PHP_QUERY_RFC3986);
 $scopeLabel=$allInstitutions?($institutionId?'Filtered institution':'All institutions'):institution_label((string)user()['institution_name']);
 $views=['all'=>'All active','mine'=>'My cases','due'=>'Due now','partner'=>'Waiting on search team','partner-results'=>'Search team results','unassigned'=>'Unassigned'];
-render_start('Claims Tracker queue');
+render_start('Claims Tracker queue','claims-queue-page');
 ?>
-<link rel="stylesheet" href="assets/claims-worklist.css?v=1">
+<link rel="stylesheet" href="assets/claims-worklist.css?v=queue-no-overflow-full-width-20261208">
 <div class="page-title">
     <div>
         <p class="eyebrow"><?=h($scopeLabel)?></p>
@@ -90,6 +90,9 @@ render_start('Claims Tracker queue');
         $createdAt=(string)$case['created_at'];
         $updatedAt=(string)$case['updated_at'];
         $status=$case['stage']==='closed'?(in_array($case['resolution'],['complete','found'],true)?'Complete':'Not found'):ucfirst(str_replace('_',' ',$case['stage']));
+        $partnerStatus=(string)($case['partner_status']??'');
+        $waitingOnSearchTeam=$case['stage']!=='closed'&&in_array($partnerStatus,['requested','under_review','in_progress'],true);
+        $partnerWaitDetail=match($partnerStatus){'requested'=>'Request Sent · Awaiting Response','under_review'=>'Request Under Review','in_progress'=>'Searching',default=>'Waiting for search team'};
         [$label,$urgency,$dueDate]=claims_queue_action($case,$today);
         $caseUrl='case.php?'.http_build_query(['id'=>$id,'return'=>$returnPath],'','&',PHP_QUERY_RFC3986);
         $shareUrl=partner_share_url($id);
@@ -102,17 +105,19 @@ render_start('Claims Tracker queue');
                 <div class="case-patron-details"><a href="<?=h($caseUrl)?>"><strong><?=h($case['public_id'])?></strong></a><br><?=h($case['patron_name'])?><small><?=h($case['patron_primary_id'])?></small></div>
             </div></td>
             <td><?=h(institution_label($case['institution_name']))?></td>
-            <td><?=h($case['item_title'])?><small><?=h($case['item_barcode']??'')?></small></td>
+            <td><span class="queue-item-title"><?=h($case['item_title'])?></span><small><?=h($case['item_barcode']??'')?></small></td>
             <td><?=case_type_badge($case['loan_type'])?></td>
             <td><?=h($case['loan_type']!=='local'?($case['partner_name']?:'Not specified'):'—')?></td>
-            <td><span class="badge"><?=h($status)?></span></td>
+            <td><span class="badge"><?=h($status)?></span>
+                <?php if($waitingOnSearchTeam): ?><span class="queue-partner-status queue-partner-status-<?=h($partnerStatus)?>" title="Latest partner search status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5M8 9h.01M12 9h.01M16 9h.01M8 12h.01M12 12h.01M16 12h.01"></path></svg><span><?=h($partnerWaitDetail)?></span></span><?php endif; ?>
+            </td>
             <td data-due="<?=h($dueDate)?>" data-queue-priority="<?=$case['stage']==='resolution'&&$dueDate===''?0:($dueDate!==''?1:2)?>">
                 <?php if($showClosed): ?>—
                 <?php else: ?><a class="claims-next-task <?=$urgency?>" href="<?=h($caseUrl)?>"><?=h($label)?></a><?php endif; ?>
-                <?php if($dueDate!==''): ?><small><time datetime="<?=h($dueDate)?>"><?=h(date('M j, Y',strtotime($dueDate)))?></time></small><?php endif; ?>
+                <?php if($dueDate!==''): ?><small><time datetime="<?=h($dueDate)?>"><?=h(app_format_datetime($dueDate,'M j, Y'))?></time></small><?php endif; ?>
             </td>
             <td><?=h($case['assignee_name']??'Unassigned')?></td>
-            <td data-updated="<?=h($updatedAt)?>">Created: <?=h($createdAt?date('m/d/Y',strtotime($createdAt)):'—')?><small>Updated: <?=h($updatedAt?date('M j, Y g:i a',strtotime($updatedAt)):'—')?></small></td>
+            <td data-updated="<?=h($updatedAt)?>">Created: <?=h($createdAt?app_format_datetime($createdAt,'m/d/Y'):'—')?><small>Updated: <?=h($updatedAt?app_format_datetime($updatedAt):'—')?></small></td>
         </tr>
     <?php endforeach; ?>
     <?php if(!$cases): ?><tr><td colspan="9" class="empty"><?=($filters['q']!==''||$filters['view']!=='all')?'No cases match these filters.':($showClosed?'No closed cases.':'No active cases. Create one when a claim is received.')?></td></tr><?php endif; ?>

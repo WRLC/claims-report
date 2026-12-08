@@ -29,6 +29,13 @@ $miss=test_timeline_event(16,'partner_handoff_result',['search_step'=>2,'status'
 expect_timeline(case_search_outcome_allowed(case_search_handoff_state($edited,2,[$miss,$retry,$found,$reply,$sent]),'not_found'),'Final Not found allows next search');
 $reopen=test_timeline_event(17,'reopened');
 expect_timeline(case_search_handoff_state($edited,2,[$reopen,$miss,$retry,$found,$reply,$sent])['label']==='Request not yet sent','Reopen does not revive an older response as current');
+$withdrawal=test_timeline_event(18,'partner_handoff_revoked',['search_step'=>2,'reason'=>'outcome_changed']);
+$updated=array_replace($edited,['stage'=>'search_3','search_2_status'=>'not_found','search_2_at'=>'2026-12-08 12:00:00','partner_status'=>'not_required']);
+$state=case_search_handoff_state($updated,2,[$withdrawal,$reply,$sent]);
+expect_timeline($state['key']==='not_found'&&$state['label']==='Not found'&&$state['withdrawn'],'Advancing after withdrawing a partner search displays the final not-found outcome');
+$closed=array_replace($updated,['stage'=>'closed','resolution'=>'complete','search_2_status'=>'complete']);
+$state=case_search_handoff_state($closed,2,[$withdrawal,$reply,$sent]);
+expect_timeline($state['key']==='complete'&&$state['label']==='Found'&&$state['withdrawn']&&$state['closed'],'Closing after withdrawing a partner search displays the final found outcome');
 $legacy=array_replace($in,['stage'=>'search_3','partner_status'=>'requested']);
 expect_timeline(case_search_request_step($legacy)===2,'Legacy waiting request stays on its original search');
 $legacy['partner_status']='not_required';

@@ -48,7 +48,7 @@ function partner_handoff_reply_due_at(int $caseId,string $currentStatus): ?int {
     foreach($q->fetchAll() as $entry)$timeline[]=['type'=>'sent','status'=>'','time'=>(string)$entry['created_at']];
     usort($timeline,static function(array $a,array $b):int{$time=strcmp($a['time'],$b['time']);if($time!==0)return $time;return ($a['type']==='sent'?0:1)<=>($b['type']==='sent'?0:1);});
     $due=null;
-    foreach($timeline as $entry){$time=strtotime($entry['time']);if(!$time)continue;if($entry['type']==='sent')$due=$time+7*86400;elseif($entry['status']!=='complete'&&$due!==null)$due+=7*86400;}
+    foreach($timeline as $entry){$time=app_datetime($entry['time']);if(!$time)continue;if($entry['type']==='sent')$due=$time->modify('+7 days')->getTimestamp();elseif($entry['status']!=='complete'&&$due!==null)$due=(new DateTimeImmutable('@'.$due))->setTimezone(new DateTimeZone(date_default_timezone_get()))->modify('+7 days')->getTimestamp();}
     return $due;
 }
 
@@ -116,9 +116,9 @@ function partner_handoff_staff(array $case,string $action,string $mailbox,?strin
         $q->execute([$id,$mailbox,$issued]);
         $q=$pdo->prepare("UPDATE claims_cases SET partner_status='requested',partner_requested_at=UTC_TIMESTAMP(),partner_completed_at=NULL WHERE id=?");
         $q->execute([$id]);
-        event($id,'partner_handoff_sent','Search request handed to the mail server.',['mailbox'=>$mailbox,'search_step'=>$step,'handoff_id'=>$issued]);
+        event($id,'partner_handoff_sent','Search request sent to partner search team. Awaiting receipt confirmation.',['mailbox'=>$mailbox,'search_step'=>$step,'handoff_id'=>$issued]);
         $pdo->commit();
-        return [true,'Search request handed to the mail server.'];
+        return [true,'Search request sent to partner search team. Awaiting receipt confirmation.'];
     }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
 }
 
@@ -218,7 +218,7 @@ function partner_handoff_public_action(string $token,array $link,string $action,
     if($mailJob!==null){
         [$recipient,$code]=$mailJob;
         $sent=app_mail($recipient,'WRLC partner search verification code',"Your code is {$code}. It expires in 10 minutes. Enter it only on the partner case page where you requested it. If you didn’t request it, ignore this email.");
-        return $sent?[true,'Verification code handed to the mail server.']: [false,'The mail server did not accept the verification email. Wait a minute and try again, or contact the case owner.'];
+        return $sent?[true,'Verification code has been sent via email.']: [false,'The mail server did not accept the verification email. Wait a minute and try again, or contact the case owner.'];
     }
     if($action==='submit'){
         $ownerEmail=trim((string)($case['assigned_owner_email']??''));
@@ -279,7 +279,7 @@ function render_partner_handoff_staff(array $case,string $returnPath,string $set
     $html='<div class="case-step-handoff" id="partner-handoff" aria-label="'.h($title).'">';
     $statusTone=case_search_status_tone((string)$state['key']);
     if($notSent)$statusTone='not-sent';
-    $html.='<div class="case-step-status'.($statusTone!==''?' status-'.$statusTone:'').'"><div><p class="eyebrow">'.h($title).'</p><p class="case-step-partner-library"><strong>Search library:</strong> '.h($searchLibrary).'</p><h4>'.h($state['label']).'</h4><p>'.h($state['closed']?'Case closed. Response links are no longer active.':$state['next']).'</p>';
+    $html.='<div class="case-step-status'.($statusTone!==''?' status-'.$statusTone:'').'"><div><p class="eyebrow">'.h($title).'</p><p class="case-step-partner-library"><strong>Search library:</strong> '.h($searchLibrary).'</p><h4>'.h($state['label']).'</h4><p>'.h($state['closed']&&!($state['withdrawn']??false)?'Case closed. Response links are no longer active.':$state['next']).'</p>';
     $html.='</div></div>';
     $latest=$state['latest_result'];
     if($latest){
@@ -325,13 +325,17 @@ function render_partner_handoff_staff(array $case,string $returnPath,string $set
 
 function partner_handoff_request_message(array $case,string $responseUrl='',string $partnerNote=''): array {
     $ref=(string)$case['public_id'];
+    $partnerLibrary=trim(preg_replace('/[\r\n]+/',' ',(string)($case['partner_name']??'')));
+    if($partnerLibrary==='')$partnerLibrary=trim(preg_replace('/[\r\n]+/',' ',institution_label((string)($case['institution_name']??''))));
+    if($partnerLibrary==='')$partnerLibrary='partner';
+    $caseType=case_type_label((string)($case['loan_type']??''));
     $title=trim(preg_replace('/[\r\n]+/',' ',(string)$case['item_title']));
     $barcode=trim((string)($case['item_barcode']??''));
     $callNumber=partner_handoff_item_call_number($case);
     $subject='Action requested: search for '.$title.' · '.$ref;
-    $body="Hello partner search team,\n\n";
+    $body="Hello {$partnerLibrary} {$caseType} search team,\n\n";
     $body.="You are receiving this request because this mailbox is listed as a partner search contact for the library handling this Claims Returned case. Please search your library for the exact item below, then let us know whether your team is searching, found it, or could not find it. If you find it, please add where it was located. If you cannot find it, a brief note about where you searched is helpful.\n\n";
-    $body.="Item to search for\nTitle: {$title}\nBarcode: ".($barcode!==''?$barcode:'Not provided')."\nCall number: ".($callNumber!==''?$callNumber:'Not available from Alma')."\nCase reference: {$ref}\n\n";
+    $body.="Item to search for:\n\nTitle: {$title}\nBarcode: ".($barcode!==''?$barcode:'Not provided')."\nCall number: ".($callNumber!==''?$callNumber:'Not available from Alma')."\nCase reference: {$ref}\n\n";
     if($partnerNote!=='')$body.="Note from the case owner\n{$partnerNote}\n\n";
     if($responseUrl!==''){
         $body.="How to send an update (no account needed)\n";

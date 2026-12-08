@@ -4,7 +4,6 @@
   const card = document.querySelector("#alma-search-hint");
   if (!url || !line) return;
 
-  const refresh = card?.querySelector("[data-alma-refresh]");
   const copy = card?.querySelector("[data-alma-copy]");
   const update = (name, text) => {
     const node = card?.querySelector(`[data-alma-${name}]`);
@@ -23,7 +22,10 @@
     mark.setAttribute("aria-hidden", "true");
     let label = status.label || status.message || "Status unavailable";
     if (status.state === "checked_in" && status.checkin_date) {
-      const date = new Date(status.checkin_date);
+      const rawDate = String(status.checkin_date);
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+        ? new Date(`${rawDate}T00:00:00`)
+        : new Date(rawDate);
       label += " · " + (Number.isNaN(date.getTime()) ? status.checkin_date : date.toLocaleDateString());
     }
     if (status.state === "checked_out_other_patron" && status.other_patron) {
@@ -37,38 +39,33 @@
   function renderCard(hint = {}) {
     if (!card) return;
     update("library", hint.library || "Not supplied by Alma");
-    update("location-label", hint.location_label || "Shelving location");
+    const locationLabel = card.querySelector("[data-alma-location-label]");
+    if (locationLabel) locationLabel.textContent = hint.location_label || "Shelving location";
     update("location", hint.location || "Not supplied by Alma");
     update("call", hint.call_number || "Not supplied by Alma");
     callNumber = hint.call_number || "";
     if (copy) copy.hidden = !callNumber;
   }
 
-  async function check(userRequested = false) {
+  async function check() {
     if (busy) return;
     busy = true;
-    if (refresh) refresh.disabled = true;
     if (card) card.setAttribute("aria-busy","true");
-    if (userRequested) update("announcement", "Refreshing Alma…");
     try {
       const response = await fetch(url, {credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
       const result = await response.json();
       if (!response.ok || !result.ok || !result.data) throw new Error("Alma status unavailable");
       renderHeader(result.data);
       renderCard(result.data.search_hint);
-      if (userRequested) update("announcement", result.data.search_hint?.state === "unavailable" ? "Alma did not return item information." : "Alma information refreshed.");
     } catch {
       renderHeader({label:"Unable to verify item status"});
       renderCard();
-      if (userRequested) update("announcement","Could not refresh Alma. No previous status is shown as current.");
     } finally {
       if (card) card.setAttribute("aria-busy","false");
-      if (refresh) refresh.disabled = false;
       busy = false;
     }
   }
 
-  refresh?.addEventListener("click", () => void check(true));
   copy?.addEventListener("click", async () => {
     if (!callNumber) return;
     try {

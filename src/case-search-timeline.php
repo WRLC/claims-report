@@ -87,7 +87,9 @@ function case_search_handoff_state(array $case,int $step,array $events,array $ac
         'partner_handoff_sent'=>'requested',
         default=>$caseStatus,
     };
-    if(!$newRequest&&$withdrawn)$key='withdrawn';
+    $recordedOutcome=case_search_step_status($case,$step);
+    $outcomeChanged=$withdrawn&&in_array($recordedOutcome,['complete','not_found'],true);
+    if(!$newRequest&&$withdrawn)$key=$outcomeChanged?$recordedOutcome:'withdrawn';
     $hasRequest=case_search_step_status($case,$step)==='partner_requested'||$entries||in_array($key,['requested','under_review','in_progress','complete','not_found'],true)||$active;
     $closed=($case['stage']??'')==='closed';
     [$label,$next]=match($key){
@@ -99,11 +101,17 @@ function case_search_handoff_state(array $case,int $step,array $events,array $ac
         'withdrawn'=>['Request withdrawn','The request was withdrawn. No further action is needed from the partner team.'],
         default=>['Request not yet sent','Review and send the search request when ready.'],
     };
+    if($outcomeChanged){
+        $label=$key==='complete'?'Found':'Not found';
+        $next=$closed
+            ?'Partner search request withdrawn. This case is closed and response links are no longer active.'
+            :'Partner search request withdrawn. The partner team has been told no further action is required.';
+    }
     if(!$closed&&in_array($key,['requested','under_review','in_progress'],true)&&$checkedLinks&&!$active&&$latestSent){
         $label=$withdrawn?'Request withdrawn':($revoked?'Response links revoked':'No active response link');
         $next=$withdrawn?'The request was withdrawn. No further action is needed from the partner team.':'Review and resend the request, or record the team’s reply if they sent it another way.';
     }
-    return ['key'=>$key,'label'=>$label,'next'=>$next,'visible'=>(bool)$hasRequest,'entries'=>$entries,
+    return ['key'=>$key,'label'=>$label,'next'=>$next,'visible'=>(bool)$hasRequest,'entries'=>$entries,'withdrawn'=>$withdrawn,
         'latest_result'=>$newRequest?null:$latestResult,'latest_sent'=>$newRequest?null:$latestSent,'closed'=>$closed,'revoked'=>$revoked];
 }
 
@@ -201,15 +209,15 @@ function render_case_search_timeline(array $case,array $states,array $links,stri
             if(!empty($state['latest_sent']['created_at'])){$stepDateValue=(string)$state['latest_sent']['created_at'];$stepDateLabel='Sent';}
             elseif(!empty($case["search_{$n}_at"]??'')){$stepDateValue=(string)$case["search_{$n}_at"];$stepDateLabel='Assigned';}
         }
-        $stepDateTime=$stepDateValue!==''?strtotime($stepDateValue):false;
+        $stepDateTime=$stepDateValue!==''?app_datetime_timestamp($stepDateValue):null;
         $tone=case_search_status_tone((string)$state['key']);
         $foundResolvedStep=$foundSearchStep===$n;
         $classes=implode(' ',array_filter(['case-rail-step',$tone!==''?'status-'.$tone:'',$unlocked?'':'is-locked',$n===$current?'is-current':'',$selected===$n?'is-selected':'',$editing===$n?'is-editing':'',$foundResolvedStep?'is-found-resolved':'']));
         $html.='<li class="'.h($classes).'">';
         $number=$foundResolvedStep?'<svg viewBox="0 0 24 24" focusable="false"><path d="m5 12 4.5 4.5L19 7"></path></svg>':(string)$n;
         $entry='<span class="case-rail-number" aria-hidden="true">'.$number.'</span><span class="case-rail-label"><strong>Search '.$n.'</strong><small>'.h($label).($n===$current&&$label!=='Current step'?' · Current':'').'</small>';
-        if($partnerSearchStep)$entry.='<small class="case-rail-partner-request">Partner search request</small>';
-        if($stepDateTime)$entry.='<small class="case-rail-date"><time datetime="'.h(date('Y-m-d',$stepDateTime)).'">'.h($stepDateLabel.' '.date('m/d/y',$stepDateTime)).'</time></small>';
+        if($partnerSearchStep)$entry.='<small class="case-rail-partner-request"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5M8 9h.01M12 9h.01M16 9h.01M8 12h.01M12 12h.01M16 12h.01"></path></svg><span>Partner search request</span></small>';
+        if($stepDateTime!==null)$entry.='<small class="case-rail-date"><time datetime="'.h(date('Y-m-d',$stepDateTime)).'">'.h($stepDateLabel.' '.date('m/d/y',$stepDateTime)).'</time></small>';
         $entry.='</span>';
         if($unlocked){
             $url=claims_case_path($id,$returnPath,['search'=>$n]);

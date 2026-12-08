@@ -29,7 +29,7 @@ function claims_queue_return_path(mixed $candidate): string {
 }
 
 function claims_queue_today(): string {
-    // Match the application timezone used when assigning search dates in case.php.
+    // require_login() sets PHP's timezone to the signed-in user's institution.
     return (new DateTimeImmutable('now'))->format('Y-m-d');
 }
 
