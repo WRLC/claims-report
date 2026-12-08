@@ -43,13 +43,14 @@ $caseStatus=match((string)$case['stage']){
     default=>preg_match('/^search_([1-4])$/',(string)$case['stage'],$step)?'Search '.$step[1].' in progress':ucfirst(str_replace('_',' ',(string)$case['stage'])),
 };
 $waitingMessage=match((string)$case['partner_status']){
-    'requested'=>'The case owner is waiting for a response from the partner search team.',
+    'requested'=>'Request Sent · Awaiting Response. The case owner is waiting for your team’s update.',
+    'under_review'=>'Request Under Review. Your work email is verified, and you can report a search update below.',
     'in_progress'=>'The case owner is waiting for the partner search team’s final result.',
     'complete'=>'A partner result has been received and is waiting for the case owner to verify.',
     'not_found'=>'A partner search result has been received and is waiting for the case owner to review.',
     default=>'No partner response is currently pending.',
 };
-$waitingTone=match((string)$case['partner_status']){'requested','in_progress'=>'waiting','complete','not_found'=>'received',default=>'idle'};
+$waitingTone=match((string)$case['partner_status']){'requested'=>'waiting','under_review'=>'under-review','in_progress'=>'waiting','complete','not_found'=>'received',default=>'idle'};
 if($case['stage']==='closed'){$waitingMessage='This case is closed. Response links are no longer active.';$waitingTone='closed';}
 $replyDueAt=partner_handoff_reply_due_at((int)$case['id'],(string)$case['partner_status']);
 $publicCorrespondence=[];
@@ -60,17 +61,20 @@ foreach($q->fetchAll() as $entry){$summary=match((string)$entry['template_key'])
 usort($publicCorrespondence,static fn(array $a,array $b):int=>strcmp($a['time'],$b['time']));
 $itemCallNumber=partner_handoff_item_call_number($case);
 $form='<form method="post" action="'.h($path).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'">';
-echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Report search result · WRLC Claims Tracker</title><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/partner-verification.css"><script src="assets/partner-verification.js" defer></script></head><body><header><div class="brand">WRLC Claims Tracker</div></header><main><section class="card public-handoff-page">';
-echo '<p class="eyebrow">Search request · '.h($case['public_id']).'</p><h1>'.h($case['item_title']).'</h1><p><strong>Item barcode:</strong> '.h($case['item_barcode']?:'Not provided').'</p><p><strong>Call number:</strong> '.h($itemCallNumber!==''?$itemCallNumber:'Not available from Alma').'</p><p>Please check your library for this item and report the result to the owning library.</p>';
-echo '<p><strong>Requested by:</strong> '.h(institution_label($case['institution_name'])).($case['assignee_name']?' · '.h($case['assignee_name']):'').'</p>';
-if(filter_var($case['assignee_email']??'',FILTER_VALIDATE_EMAIL))echo '<p><a href="'.h('mailto:'.$case['assignee_email']).'">Contact the case owner</a></p>';
-echo '<section class="public-case-status"><p><strong>Current status:</strong> <span class="badge">'.h($caseStatus).'</span></p><p class="public-waiting-status public-status-'.h($waitingTone).'">'.h($waitingMessage).'</p>';if($replyDueAt!==null)echo '<p class="public-reply-due"><strong>Partner reply due by:</strong> '.h(date('M j, Y g:i a',$replyDueAt)).'</p>';echo '<p class="muted">Last updated: '.h(date('M j, Y g:i a',strtotime((string)$case['updated_at']))).'</p></section>';
+echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Report search result · WRLC Claims Tracker</title><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/partner-verification.css"><script src="assets/partner-verification.js" defer></script></head><body><header><div class="brand">WRLC Claims Tracker</div></header><main class="partner-public-main"><section class="card public-handoff-page">';
+echo '<div class="public-handoff-heading"><div><p class="eyebrow">Partner search request</p><p class="public-case-reference">Case reference · '.h($case['public_id']).'</p></div><span class="public-secure-label">No account needed</span></div>';
+echo '<div class="public-handoff-overview"><section class="public-item-summary"><p class="eyebrow">Item to locate</p><h1>'.h($case['item_title']).'</h1><p class="public-item-instruction">Please check your library for this item and report the result to the owning library.</p><dl class="public-item-facts"><div><dt>Item barcode</dt><dd>'.h($case['item_barcode']?:'Not provided').'</dd></div><div><dt>Call number</dt><dd>'.h($itemCallNumber!==''?$itemCallNumber:'Not available from Alma').'</dd></div></dl></section>';
+echo '<section class="public-case-status"><div class="public-status-heading"><div><p class="eyebrow">Case status</p><span class="badge">'.h($caseStatus).'</span></div><span class="public-updated">Updated '.h(date('M j, Y g:i a',strtotime((string)$case['updated_at']))).'</span></div><p class="public-waiting-status public-status-'.h($waitingTone).'">'.h($waitingMessage).'</p>';
+if($replyDueAt!==null)echo '<p class="public-reply-due"><strong>Partner reply due by</strong><span>'.h(date('M j, Y g:i a',$replyDueAt)).'</span></p>';
+echo '<div class="public-requested-by"><span class="public-requested-icon" aria-hidden="true">↗</span><p><strong>Requested by</strong><span>'.h(institution_label($case['institution_name'])).($case['assignee_name']?' · '.h($case['assignee_name']):'').'</span>';
+if(filter_var($case['assignee_email']??'',FILTER_VALIDATE_EMAIL))echo '<a href="'.h('mailto:'.$case['assignee_email']).'">Contact the case owner</a>';
+echo '</p></div></section></div>';
 if($flash)echo '<p class="flash'.($flash[0]?'':' error').'" role="status">'.h($flash[1]).'</p>';
-if($final)echo '<p class="flash"><strong>Latest reported result:</strong> '.h(partner_handoff_choices()[$case['partner_status']]).'. You can send another update while the case remains open.</p>';
+if($final)echo '<p class="flash public-latest-result"><strong>Latest reported result:</strong> '.h(partner_handoff_choices()[$case['partner_status']]).'. You can send another update while the case remains open.</p>';
 if($verified){
-    echo '<h2>Report your search</h2>'.$form.'<label>Result<select name="status" required><option value="">Choose a result</option>';
+    echo '<section class="public-response-panel"><div class="public-response-heading"><p class="eyebrow">Verified partner</p><h2>Report your search</h2><p>Share what your team found. You can return later to send another update.</p></div>'.$form.'<label>Search result<select name="status" required><option value="">Choose a result</option>';
     foreach(partner_handoff_choices() as $key=>$value)echo '<option value="'.h($key).'">'.h($value).'</option>';
-    echo '</select></label><label>Optional note to the owning library<textarea name="note" maxlength="1000" rows="3" placeholder="Where you checked or where the item is"></textarea></label><p class="muted">You can submit more than one update and add a note each time. Do not include patron names, contact details, or account information.</p><button name="action" value="submit">Send update</button></form>';
+    echo '</select></label><label>Note to the owning library <span class="muted">(optional)</span><textarea name="note" maxlength="1000" rows="4" placeholder="Where you checked or where the item is"></textarea></label><p class="muted">Do not include patron names, contact details, or account information.</p><button name="action" value="submit">Send update</button></form></section>';
 }else{
     $codeSent=(bool)($flash[0]??false)&&str_contains((string)($flash[1]??''),'Verification code handed to the mail server.');
     echo '<section class="partner-verification" aria-labelledby="partner-verification-title" data-code-sent="'.($codeSent?'true':'false').'">';

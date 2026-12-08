@@ -6,6 +6,8 @@
 .case-search-main { min-width:0; }
 .case-search-card { margin:0 0 .8rem; scroll-margin-top:1rem; line-height:1.5; }
 .case-search-card-head { margin-bottom:.9rem; }
+.case-search-card-actions { display:flex; align-items:flex-start; justify-content:flex-end; gap:.65rem; flex-wrap:wrap; }
+.case-request-library-form { margin:0; }
 .case-search-card > p { margin-block:.85rem; }
 .case-withdraw-partner-form { margin-top:1.25rem; padding:1.1rem; border:1px solid #e2aaa3; border-radius:.6rem; background:#fff7f5; display:grid; gap:.8rem; }
 .case-withdraw-partner-form label { margin:0; }
@@ -24,7 +26,10 @@
 .case-rail-number { flex:0 0 1.85rem; height:1.85rem; border-radius:50%; display:grid; place-items:center; background:#4e6279; color:white; font-weight:700; }
 .case-rail-step.is-current { background:var(--rail-tint); border-color:#83b8aa; }
 .case-rail-step.is-current .case-rail-number { background:var(--rail-teal); }
+.case-rail-step.is-found-resolved { border-color:#9bcfb0; background:#edf7f0; }
+.case-rail-number svg { display:block; width:1.1rem; height:1.1rem; fill:none; stroke:currentColor; stroke-width:2.8; stroke-linecap:round; stroke-linejoin:round; }
 .case-rail-step.status-awaiting .case-rail-label small,.case-step-status.status-awaiting h4,.case-step-latest.status-awaiting > strong { color:#78520a; }
+.case-rail-step.status-under-review .case-rail-label small,.case-step-status.status-under-review h4,.case-step-latest.status-under-review > strong { color:#5b3b87; }
 .case-rail-step.status-searching .case-rail-label small,.case-step-status.status-searching h4,.case-step-latest.status-searching > strong { color:#175d78; }
 .case-rail-step.status-not-found .case-rail-label small,.case-step-status.status-not-found h4,.case-step-latest.status-not-found > strong { color:#a33228; }
 .case-rail-step.status-found .case-rail-label small,.case-step-status.status-found h4,.case-step-latest.status-found > strong { color:#17653f; }
@@ -33,22 +38,28 @@
 .case-rail-step.is-selected { box-shadow:inset 0 0 0 1px #607c91; }
 .case-rail-step.is-editing { background:#e9efff; border-color:#658ae0; box-shadow:none; }
 .case-rail-step.is-editing .case-rail-number { background:#2851ae; }
+.case-rail-step.is-found-resolved .case-rail-number { background:#187a49; color:#fff; }
 .case-rail-step.is-locked { background:#f9fbfd; }
 .case-rail-step a:focus-visible,.case-rail-final:focus-visible { outline:2px solid #2851ae; outline-offset:2px; border-radius:.55rem; }
 .case-rail-final { display:block; margin:.65rem 0; }
-.case-search-highlight { background:#f2f6f9; border-color:#d3dee9; align-items:center; color:#1b3145; flex-wrap:wrap; }
+.case-search-highlight { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.55rem 1.25rem; padding:1rem 1.25rem; background:#f2f6f9; border-color:#d3dee9; color:#1b3145; }
 .case-search-highlight.status-awaiting { background:#fff6e3; border-color:#e5bd6b; color:#614407; }
+.case-search-highlight.status-under-review { background:#f3effa; border-color:#c9b7e2; color:#4b316f; }
 .case-search-highlight.status-not-sent { background:#fff6e3; border-color:#e5bd6b; color:#614407; }
 .case-search-highlight.status-searching { background:#edf7fb; border-color:#9dc8dc; color:#174c62; }
 .case-search-highlight.status-not-found { background:#fff1ef; border-color:#e2aaa3; color:#7e2b24; }
 .case-search-highlight.status-found { background:#edf7fb; border-color:#9dc8dc; color:#174c62; }
-.case-search-highlight p { margin:.35rem 0 0; }
-.case-search-highlight-label { font-size:1.1rem; font-weight:700; }
+.case-search-highlight > div { min-width:0; }
+.case-search-highlight h2 { display:inline-block; font-size:1.18rem; line-height:1.35; vertical-align:middle; }
+.case-search-highlight p { margin:.4rem 0 0; line-height:1.45; }
+.case-search-highlight-label { display:inline-flex; align-items:center; margin:0 0 0 .65rem !important; padding:.22rem .62rem; border:1px solid currentColor; border-radius:999px; background:rgb(255 255 255 / 55%); font-size:.86rem; font-weight:700; line-height:1.35; vertical-align:middle; }
+.case-search-highlight > a { grid-column:2; grid-row:1; margin:0; white-space:nowrap; }
 .case-alma-disclosure { margin:-.15rem 0 .9rem; }
 .case-alma-disclosure summary,.case-step-disclosure summary { cursor:pointer; font-weight:650; padding:.4rem 0; }
 .case-step-handoff { border-top:1px solid #d3dee9; margin-top:1.15rem; padding-top:1rem; }
 .case-step-status,.case-search-glance { border:1px solid #d3dee9; padding:1rem 1.1rem; border-radius:.55rem; background:#f2f6f9; }
 .case-step-status.status-awaiting { border-color:#e5bd6b; background:#fff6e3; }
+.case-step-status.status-under-review { border-color:#c9b7e2; background:#f3effa; }
 .case-step-status.status-not-sent { border-color:#e5bd6b; background:#fff6e3; }
 .case-step-status.status-not-sent h4 { color:#78520a; }
 .case-step-status.status-not-sent .partner-handoff-form { margin-top:.85rem; }
@@ -72,6 +83,9 @@
 .case-search-inline-action { border-top:1px solid #d3dee9; margin-top:.85rem; padding-top:.8rem; }
 .case-search-glance { background:#f0f4f8; border-color:#d3dee9; }
 @media(max-width:680px) {
+ .case-search-highlight { grid-template-columns:minmax(0,1fr); gap:.75rem; }
+ .case-search-highlight > a { grid-column:1; grid-row:auto; justify-self:start; }
+ .case-search-highlight-label { margin:.35rem 0 0 !important; }
  .case-search-layout { grid-template-columns:minmax(0,1fr); gap:.65rem; }
  .case-search-rail ol { grid-template-columns:repeat(4,minmax(0,1fr)); gap:.3rem; }
  .case-search-rail ol::before { top:1.45rem; left:8%; right:8%; width:auto; height:2px; }
@@ -93,16 +107,16 @@
 .case-step-handoff#partner-handoff .partner-settings-form + .actions + p { margin-top:.85rem; }
 
 /* Distinguish a new partner search from recording the local result. */
-:is(.claim-request-search, .case-step-status) button[value="partner_handoff_send"] {
+:is(.claim-request-search, .case-step-status, .case-request-library-form) button[value="partner_handoff_send"] {
   background: #6b21a8;
   border-color: #6b21a8;
   color: #fff;
 }
-:is(.claim-request-search, .case-step-status) button[value="partner_handoff_send"]:hover {
+:is(.claim-request-search, .case-step-status, .case-request-library-form) button[value="partner_handoff_send"]:hover {
   background: #581c87;
   border-color: #581c87;
 }
-:is(.claim-request-search, .case-step-status) button[value="partner_handoff_send"]:focus-visible {
+:is(.claim-request-search, .case-step-status, .case-request-library-form) button[value="partner_handoff_send"]:focus-visible {
   outline: 3px solid #8b5cf6;
   outline-offset: 2px;
 }

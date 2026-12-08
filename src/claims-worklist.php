@@ -60,7 +60,7 @@ function claims_queue_where(array $filters,string $today): array {
         case 'mine': $condition.=' AND c.assigned_to=?';$params[]=(int)(user()['id']??0);break;
         case 'due': $condition.=' AND '.claims_queue_due_condition();$params[]=$today;break;
         case 'partner':
-            $condition.=" AND (c.loan_type<>'local' OR (c.partner_notify_email=1 AND NULLIF(TRIM(c.partner_email),'') IS NOT NULL)) AND c.partner_status IN ('requested','in_progress')";break;
+            $condition.=" AND (c.loan_type<>'local' OR (c.partner_notify_email=1 AND NULLIF(TRIM(c.partner_email),'') IS NOT NULL)) AND c.partner_status IN ('requested','under_review','in_progress')";break;
         case 'partner-results':
             $condition.=" AND c.partner_status IN ('complete','not_found')";break;
         case 'unassigned': $condition.=' AND c.assigned_to IS NULL';break;

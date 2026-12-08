@@ -58,7 +58,7 @@ CREATE TABLE claims_cases (
   partner_name VARCHAR(200) NULL,
   partner_email VARCHAR(254) NULL,
   partner_notify_email TINYINT(1) NOT NULL DEFAULT 1,
-  partner_status ENUM('not_required','pending','requested','in_progress','complete','not_found') NOT NULL DEFAULT 'not_required',
+  partner_status ENUM('not_required','pending','requested','under_review','in_progress','complete','not_found') NOT NULL DEFAULT 'not_required',
   partner_requested_at DATETIME NULL,
   partner_completed_at DATETIME NULL,
   partner_token_hash CHAR(64) NULL,

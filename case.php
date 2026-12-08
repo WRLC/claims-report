@@ -29,15 +29,16 @@ if($partnerToken!==''||$shareToken!==''){
     else{$q=db()->prepare("SELECT c.*,i.name institution_name,i.slug institution_slug,u.display_name assignee_name,u.email assignee_email,ai.name assignee_institution FROM claims_cases c JOIN institutions i ON i.id=c.institution_id LEFT JOIN users u ON u.id=c.assigned_to LEFT JOIN institutions ai ON ai.id=u.institution_id WHERE c.partner_token_hash=? AND c.stage<>'closed' AND (c.partner_token_expires_at IS NULL OR c.partner_token_expires_at>UTC_TIMESTAMP()) LIMIT 1");$q->execute([hash('sha256',$partnerToken)]);}
     $c=$q->fetch();
     if(!$c){http_response_code(404);exit('Partner link is invalid or expired.');}
-    $currentStatus=str_starts_with((string)$c['stage'],'search_')?'Search '.substr((string)$c['stage'],7):(($c['resolution']??'')==='complete'?'Item found':(($c['resolution']??'')==='not_found'?'Item not found':ucfirst(str_replace('_',' ',(string)($c['stage']??'In progress')))));
+    $currentStatus=str_starts_with((string)$c['stage'],'search_')?'Search '.substr((string)$c['stage'],7).' of 4':(($c['resolution']??'')==='complete'?'Item found':(($c['resolution']??'')==='not_found'?'Item not found':ucfirst(str_replace('_',' ',(string)($c['stage']??'In progress')))));
     $waitingMessage=match((string)($c['partner_status']??'')){
-        'requested'=>'The case owner is waiting for a response from the partner search team.',
+        'requested'=>'Request Sent · Awaiting Response. The case owner is waiting for your team’s update.',
+        'under_review'=>'Request Under Review. Your work email is verified, and you can report a search update from the request link.',
         'in_progress'=>'The case owner is waiting for the partner search team’s final result.',
         'complete'=>'A partner result has been received and is waiting for the case owner to verify.',
         'not_found'=>'A partner search result has been received and is waiting for the case owner to review.',
         default=>'No partner response is currently pending.',
     };
-    $waitingTone=match((string)($c['partner_status']??'')){'requested','in_progress'=>'waiting','complete','not_found'=>'received',default=>'idle'};
+    $waitingTone=match((string)($c['partner_status']??'')){'requested'=>'waiting','under_review'=>'under-review','in_progress'=>'waiting','complete','not_found'=>'received',default=>'idle'};
     if($c['stage']==='closed'){$waitingMessage='This case is closed; partner response links are no longer active.';$waitingTone='closed';}
     $replyDueAt=partner_handoff_reply_due_at((int)$c['id'],(string)($c['partner_status']??''));
     $q=db()->prepare("SELECT event_type,summary,detail_json,created_at FROM case_events WHERE case_id=? AND event_type IN ('partner_handoff_sent','partner_handoff_result','partner_handoff_delivery') ORDER BY id ASC");$q->execute([(int)$c['id']]);$publicCorrespondence=[];
@@ -59,9 +60,15 @@ if($partnerToken!==''||$shareToken!==''){
     usort($publicCorrespondence,static fn(array $a,array $b):int=>strcmp($a['time'],$b['time']));
     $statusUrl='case-live-item-status.php?'.($shareValid?'share='.rawurlencode($shareId.'.'.$shareSignature):'partner='.rawurlencode($partnerToken));$statusUrlJson=json_encode($statusUrl,JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_AMP|JSON_HEX_QUOT);
     $publicCallNumber=partner_handoff_item_call_number($c);
-    render_start('Partner search');echo '<section class="card public-case-tracking"><p class="eyebrow">Partner search · '.h($c['institution_name']).'</p><h1>'.h($c['item_title']).'</h1><p>'.h($c['item_author']??'').' · Barcode '.h($c['item_barcode']??'').'</p><p><strong>Call number:</strong> '.h($publicCallNumber!==''?$publicCallNumber:'Not available from Alma').'</p><p><strong>Case type:</strong> '.h(case_type_label((string)$c['loan_type'])).'</p><p>Current status: <span class="badge">'.h($currentStatus).'</span></p><p class="public-waiting-status public-status-'.h($waitingTone).'">'.h($waitingMessage).'</p>';if($replyDueAt!==null)echo '<p class="public-reply-due"><strong>Partner reply due by:</strong> '.h(date('M j, Y g:i a',$replyDueAt)).'</p>';echo '<p id="public-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p><p><strong>Last updated:</strong> '.h(case_date((string)($c['updated_at']??''))).'</p>';
-    echo '<p class="muted">This is a read-only tracking link. To report a search result, use the <strong>Report search progress or result</strong> link in the search request email, or contact the case owner below.</p>';
-    echo '<h2>Assigned case owner</h2>';
+    render_start('Partner search');
+    echo '<section class="card public-case-tracking"><div class="public-handoff-heading"><div><p class="eyebrow">Shared case record · '.h(institution_label((string)$c['institution_name'])).'</p><p class="public-case-reference">Case reference · '.h($c['public_id']).'</p></div><span class="public-secure-label">Read-only permalink</span></div>';
+    echo '<div class="public-handoff-overview"><section class="public-item-summary"><p class="eyebrow">Item details</p><h1>'.h($c['item_title']).'</h1>';
+    if(trim((string)($c['item_author']??''))!=='')echo '<p class="public-item-author">'.h($c['item_author']).'</p>';
+    echo '<dl class="public-item-facts"><div><dt>Item barcode</dt><dd>'.h($c['item_barcode']?:'Not provided').'</dd></div><div><dt>Call number</dt><dd>'.h($publicCallNumber!==''?$publicCallNumber:'Not available from Alma').'</dd></div><div><dt>Case type</dt><dd>'.h(case_type_label((string)$c['loan_type'])).'</dd></div></dl></section>';
+    echo '<section class="public-case-status"><div class="public-status-heading"><div><p class="eyebrow">Current case status</p><span class="badge public-current-status">'.h($currentStatus).'</span></div><span class="public-updated">Updated '.h(case_date((string)($c['updated_at']??''))).'</span></div><p class="public-waiting-status public-status-'.h($waitingTone).'">'.h($waitingMessage).'</p>';
+    if($replyDueAt!==null)echo '<p class="public-reply-due"><strong>Partner reply due by</strong><span>'.h(date('M j, Y g:i a',$replyDueAt)).'</span></p>';
+    echo '<p id="public-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p></section></div>';
+    echo '<div class="public-case-lower"><section class="public-owner-panel"><div><p class="eyebrow">Assigned case owner</p><p class="public-owner-intro">Contact this person with questions about the case.</p></div>';
     if(!empty($c['assignee_name'])){
         echo '<div class="public-owner-contact"><p class="public-owner-name"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21v-2a8 8 0 0 1 16 0v2"></path></svg><strong>'.h($c['assignee_name']).'</strong></p>';
         if(!empty($c['assignee_email']))echo '<p class="public-owner-email"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg><a href="mailto:'.h($c['assignee_email']).'">'.h($c['assignee_email']).'</a></p>';
@@ -69,7 +76,7 @@ if($partnerToken!==''||$shareToken!==''){
         echo '</div>';
     }
     else echo '<p>No case owner is currently assigned.</p>';
-    echo '</section>';
+    echo '</section><aside class="public-readonly-note"><span class="public-readonly-icon" aria-hidden="true">i</span><p><strong>Tracking only</strong><span>To report a search result, use the <b>Report search progress or result</b> link in the search request email, or contact the case owner.</span></p></aside></div></section>';
     echo '<script>(()=>{const line=document.getElementById("public-alma-item-status");const url='.$statusUrlJson.';const render=(state,label)=>{const normalized=String(state||"unknown").replace(/_/g,"-");line.classList.remove("muted","checked-in","checked-out","checked-out-other-patron","missing","not-confirmed");line.replaceChildren();const dot=document.createElement("span");dot.className="alma-status-dot "+normalized;dot.setAttribute("aria-hidden","true");line.append(dot,document.createTextNode("Live Alma item check · "+label));if(["checked-in","checked-out","checked-out-other-patron","missing","not-confirmed"].includes(normalized))line.classList.add(normalized);else line.classList.add("muted");};fetch(url,{credentials:"omit",headers:{Accept:"application/json"}}).then(async response=>{const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||"Unable to check the item in Alma.");return result.data;}).then(status=>render(status.state,status.label||status.message||"Status unavailable")).catch(error=>render("unknown",error.message||"Unable to verify item status."));})();</script>';
     echo '<details class="card public-correspondence"><summary>Correspondence history ('.count($publicCorrespondence).')</summary>';
     if(!$publicCorrespondence)echo '<p class="muted">No partner correspondence has been recorded.</p>';
@@ -364,11 +371,45 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if(!$failed)flash('Search request sent to '.count($mailboxes).' '.(count($mailboxes)===1?'mailbox':'mailboxes').'.','success');
             elseif($sent)flash('Search request sent to '.$sent.' of '.count($mailboxes).' mailboxes. Failed: '.implode('; ',$failed),'error');
             else flash('No search requests were sent. The request remains in the tracker. '.implode('; ',$failed),'error');
+            unset($_SESSION['partner_request_preview_overlays'][$id]);
             redirect($handoffReturn);
         }
         [$ok,$message]=$action==='partner_handoff_staff_result'?partner_handoff_staff_result($case,$_POST):partner_handoff_staff($case,'revoke','',null,$step);
         flash($message,$ok?'success':'error');
         redirect($handoffReturn);
+    }elseif($action==='partner_handoff_withdraw'){
+        if(!$case||!partner_handoff_can_manage($case)){http_response_code(403);exit('Access denied.');}
+        $n=(int)($_POST['search_number']??0);
+        $note=trim(is_string($_POST['withdrawal_note']??null)?$_POST['withdrawal_note']:'');
+        $return=claims_case_path($id,$queueReturn,['search'=>$n]).case_search_anchor($n);
+        if($n<1||$n>4||case_search_current($case)!==$n||search_status($case,$n)!=='partner_requested'||$case['stage']==='closed'||mb_strlen($note)>1000){
+            flash('The partner request can only be withdrawn from its current open search step.','error');redirect(claims_case_path($id,$queueReturn,['search'=>max(1,min(4,$n))]).case_search_anchor(max(1,min(4,$n))));
+        }
+        $pdo=db();$pdo->beginTransaction();
+        try{
+            $fresh=partner_handoff_locked_case($pdo,$id);
+            if(!$fresh||!partner_handoff_can_manage($fresh)||case_search_current($fresh)!==$n||search_status($fresh,$n)!=='partner_requested'||$fresh['stage']==='closed'){
+                $pdo->rollBack();flash('The search step changed. Review the current case before withdrawing the request.','error');redirect($return);
+            }
+            $events=case_search_events($pdo,$id);
+            $mailboxes=case_search_withdrawal_mailboxes($fresh,$n,$events);
+            partner_handoff_revoke($id);
+            $q=$pdo->prepare("UPDATE claims_cases SET search_{$n}_status='',search_{$n}_at=NULL,search_{$n}_by=NULL,partner_status='not_required',partner_requested_at=NULL,partner_completed_at=NULL WHERE id=? AND institution_id=? AND stage=? AND search_{$n}_status='partner_requested'");
+            $q->execute([$id,(int)$fresh['institution_id'],$fresh['stage']]);
+            if($q->rowCount()!==1){$pdo->rollBack();flash('The search step changed. Review the current case before withdrawing the request.','error');redirect($return);}
+            event($id,'partner_handoff_revoked','Partner search request withdrawn by case owner.',['search_step'=>$n,'reason'=>'owner_withdrew','note'=>$note]);
+            $pdo->commit();
+        }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+        if($mailboxes){
+            $withdrawal='The partner search request for this case has been withdrawn. No further action is required from your team at this time.';
+            if($note!=='')$withdrawal.="\n\nNote from the case owner:\n{$note}";
+            $results=notify_partner_request_withdrawn($fresh,$withdrawal,$mailboxes);
+            $sent=count(array_filter($results,static fn(array $result):bool=>!empty($result['ok'])));
+            flash('The case remains on Search '.$n.'. Withdrawal notices sent to '.$sent.' of '.count($mailboxes).' partner contact(s).',$sent===count($mailboxes)?'success':'error');
+        }else{
+            flash('The case remains on Search '.$n.'. The request was withdrawn; no partner email had been sent.','success');
+        }
+        redirect($return);
     }elseif($action==='retry_case_receipt'){
         if(!$case||!case_receipt_can_manage($case)){http_response_code(403);exit('Access denied.');}
         [$ok,$message]=case_receipt_retry($case,(int)($_POST['receipt_id']??0));
@@ -534,7 +575,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if(!$fresh||!partner_handoff_can_manage($fresh)){
                 $pdo->rollBack();http_response_code(403);exit('Access denied.');
             }
-            if($step<1||$step>4||$step!==case_search_request_step($fresh)||$fresh['stage']==='closed'){
+            $validSettingsStep=$step===case_search_request_step($fresh)||($fresh['stage']==='resolution'&&$step===case_search_legacy_step($fresh));
+            if($step<1||$step>4||!$validSettingsStep||$fresh['stage']==='closed'){
                 $pdo->rollBack();
                 flash('The search step changed. Open the current tracker before updating its contact.','error');
                 redirect(claims_case_path($id,$queueReturn).'#search-steps');
@@ -636,6 +678,15 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 }
 
 if(!$case&&$id){http_response_code(404);exit('Case not found.');}
+$partnerRequestOverlay=null;
+if($case&&($_GET['partner_request_cancel']??'')==='1'){
+    unset($_SESSION['partner_request_preview_overlays'][(int)$case['id']]);
+}elseif($case&&($_GET['partner_request_preview']??'')==='1'){
+    $pending=$_SESSION['partner_request_preview_overlays'][(int)$case['id']]??null;
+    if(is_array($pending)&&($pending['case_id']??0)===(int)$case['id']&&($pending['until']??0)>time()
+        &&($pending['step']??0)===case_search_request_step($case)&&partner_handoff_can_manage($case))$partnerRequestOverlay=$pending;
+    else unset($_SESSION['partner_request_preview_overlays'][(int)$case['id']]);
+}
 $restoreIntake=$restoreIntake??false;
 $caseTypeOptions='';if($case){foreach(['local'=>'Local','CLS'=>'CLS','P2P'=>'P2P','ILL'=>'ILL'] as $value=>$label)$caseTypeOptions.='<option value="'.h($value).'"'.($case['loan_type']===$value?' selected':'').'>'.h($label).'</option>';}
 $createLoanValue=(string)($_POST['loan_type']??'local');if(!$restoreIntake&&$selectedItem&&(!$loanClassification||$loanClassification['status']!=='confirmed'))$createLoanValue='';
@@ -647,10 +698,12 @@ $customPatronNoteForm='';
 if($case&&can_edit())$customPatronNoteForm='<form method="post" class="custom-patron-note-form"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="add_patron_note"><label>Add a custom note to Alma<textarea name="custom_patron_note" rows="4" maxlength="1100" required></textarea></label><p class="muted">The note will include the case number and item details. It is saved as an internal update; no email is sent.</p><button>Add note to Alma</button></form>';
 $partnerFields='';
 if($case){
-    $typeField='<label>Case type<select name="loan_type" class="case-type-select case-type-'.case_type_key((string)$case['loan_type']).'" data-case-type-select>';
+    $settingsStep=case_search_request_step($case)?:case_search_legacy_step($case);
+    $settingsDisabled=!partner_handoff_can_manage($case)||$case['stage']==='closed';
+    $typeField='<label>Case type<select name="loan_type" class="case-type-select case-type-'.case_type_key((string)$case['loan_type']).'" data-case-type-select'.($settingsDisabled?' disabled':'').'>';
     foreach(['local'=>'Local','CLS'=>'CLS','P2P'=>'P2P','ILL'=>'ILL'] as $value=>$label)$typeField.='<option value="'.h($value).'"'.($case['loan_type']===$value?' selected':'').'>'.h($label).'</option>';
     $typeField.='</select></label>';
-    $partnerFields='<form id="partner-settings-form" method="post" class="partner-settings-form"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="update"><input type="hidden" name="tracker_settings" value="'.case_search_request_step($case).'"><input type="hidden" name="partner_notify_email_present" value="1">'.$typeField.partner_institution_field((string)($case['partner_name']??''),!can_edit(),($case['loan_type']??'')==='CLS').'<label>Search team email<input class="partner-search-email" type="text" inputmode="email" name="partner_email" value="'.h($case['partner_email']??'').'"'.(can_edit()?'':' disabled').'><small class="muted">For Local cases, use your library’s search team. Otherwise, use the lending library. Contact addresses are prefilled from the resource sharing list; separate multiple work addresses with commas.</small></label><label class="checkbox-label"><input type="checkbox" name="partner_notify_email" value="1"'.(!empty($case['partner_notify_email'])?' checked':'').(can_edit()?'':' disabled').'> Email search requests and status updates</label></form>';
+    $partnerFields='<div class="assigned-partner-settings"><p class="eyebrow">Partner search settings</p><form id="partner-settings-form" method="post" class="partner-settings-form assigned-settings-form"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="update"><input type="hidden" name="tracker_settings" value="'.$settingsStep.'"><input type="hidden" name="partner_notify_email_present" value="1">'.$typeField.partner_institution_field((string)($case['partner_name']??''),$settingsDisabled,($case['loan_type']??'')==='CLS').'<label>Search team email<input class="partner-search-email" type="text" inputmode="email" name="partner_email" value="'.h($case['partner_email']??'').'"'.($settingsDisabled?' disabled':'').'><small class="muted">For Local cases, use your library’s search team. Otherwise, use the lending library. Contact addresses are prefilled from the resource sharing list; separate multiple work addresses with commas.</small></label><label class="checkbox-label"><input type="checkbox" name="partner_notify_email" value="1"'.(!empty($case['partner_notify_email'])?' checked':'').($settingsDisabled?' disabled':'').'> Email search requests and status updates</label>'.(!$settingsDisabled?'<div class="assigned-settings-actions"><button class="secondary">Save partner search settings</button><p class="muted">Saving settings does not send a search request.</p></div>':'').'</form></div>';
 }
 $createInstitutionField=$case? '':case_institution_field($selectedInstitutionId);
 $createStaffField='';
@@ -681,9 +734,7 @@ ob_start(static function(string $output) use ($case,$caseTypeOptions,$createStaf
         $output=preg_replace('/(<details class="card history">.*?<\/ul>)<\/section>/s','$1</details>',$output,1);
     }
     if($case){
-        $output=str_replace('<h2>Assigned staff and search settings</h2>','<h2>Assigned staff</h2>',$output);
         $output=str_replace('<section class="card"><h2>Patron contact</h2><form method="post">','<section class="card"><h2>Patron Contact/Patron Note</h2>'.$customPatronNoteForm.'<form method="post">',$output);
-        $output=str_replace('<!--PARTNER_FIELDS-->','',$output);
         $checked=$case['patron_notice_channel']==='email'?' checked':'';$disabled=can_edit()?'':' disabled';
         $output=preg_replace('/<label>Notification preference<select name="patron_notice_channel"[^>]*>.*?<\/select><\/label>/','<label class="checkbox-label"><input type="checkbox" name="patron_notice_email" value="1"'.$checked.$disabled.'> Email updates to patron</label>',$output,1);
         $output=preg_replace('/(<label>Email<input type="email" name="patron_email" value="[^"]*"[^>]*><\/label>)(<label class="checkbox-label"><input type="checkbox" name="patron_notice_email" value="1"[^>]*> Email updates to patron<\/label>)/','<div class="two patron-email-row">$1$2</div>',$output,1);
@@ -731,8 +782,9 @@ if(!$case){
         $states[$n]=case_search_handoff_state($case,$n,$history,$links[$n],$legacy,$checkedLinks);
     }
     $scope=case_search_request_step($case);
-    echo '<div class="page-title case-page-title"><div class="case-heading"><p class="eyebrow">'.h($case['institution_name']).' · '.h($case['item_barcode']).' · '.h(strtoupper((string)$case['loan_type'])).'</p><h1>'.h($case['item_title']).'</h1><p class="muted">'.h($case['patron_name']).' · '.h($case['patron_primary_id']).'</p><p id="live-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p></div><div class="page-actions"><a class="button secondary" href="'.h($queueReturn).'">← Queue</a>';if(can_manage_all_submissions())echo '<form method="post" class="delete-top" onsubmit="return confirm(\'Permanently delete case '.h($case['public_id']).'?\');"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="delete"><input type="hidden" name="confirm_delete" value="DELETE"><button class="danger">Delete case</button></form>';echo '</div></div>';
-    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=20261207"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=20261207-2"><script src="assets/case-search-timeline.js?v=20261207" defer></script>';
+    $shareUrl=partner_share_url((int)$case['id']);
+    echo '<div class="page-title case-page-title"><div class="case-heading"><p class="eyebrow">'.h($case['institution_name']).' · '.h($case['item_barcode']).' · '.h(strtoupper((string)$case['loan_type'])).'</p><div class="case-title-row">';if($shareUrl!=='')echo '<button type="button" class="icon-button case-patron-copy copy-share-link" data-copy-share-link="'.h($shareUrl).'" aria-label="Copy permalink" title="Copy permalink"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="8" width="11" height="13" rx="2"></rect><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4"></path></svg></button><span class="copy-share-status" role="status" aria-live="polite"></span>';echo '<h1>'.h($case['item_title']).'</h1></div><p class="muted">'.h($case['patron_name']).' · '.h($case['patron_primary_id']).'</p><p id="live-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p></div><div class="page-actions"><a class="button secondary" href="'.h($queueReturn).'">← Queue</a>';if(can_manage_all_submissions())echo '<form method="post" class="delete-top" onsubmit="return confirm(\'Permanently delete case '.h($case['public_id']).'?\');"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="delete"><input type="hidden" name="confirm_delete" value="DELETE"><button class="danger">Delete case</button></form>';echo '</div></div>';
+    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=20261207"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=compact-cards-20261207"><script src="assets/case-search-timeline.js?v=20261207" defer></script>';
     if($case['stage']==='closed'){
         echo render_claim_next_action($case,$queueReturn,($_GET['saved']??'')==='search');
     }elseif(can_edit()){
@@ -740,12 +792,11 @@ if(!$case){
         echo render_case_search_highlight($case,$scope,$scope?$states[$scope]:[],$queueReturn);
     }
     $selected=isset($_GET['search'])?(int)$_GET['search']:-1;
-    echo render_case_search_timeline($case,$states,$links,$queueReturn,$partnerFields,$selected,$editSearch,($_GET['saved']??'')==='search');
+    echo render_case_search_timeline($case,$states,$links,$queueReturn,'',$selected,$editSearch,($_GET['saved']??'')==='search');
     echo render_case_receipts($case);
     if(can_view_patron_account($case))echo '<section class="card patron-account"><h2>Patron account</h2><details id="patron-account-details" data-case-id="'.$id.'" data-url="patron-account.php?id='.$id.'"><summary>View patron account summary</summary><p class="muted account-info-status">Patron details and notes will load from Alma when expanded.</p><div class="account-info-data"></div></details></section>';
     echo '<section class="card history"><h2>Activity history</h2><ul>';foreach($history as $e)echo '<li><time>'.h(date('M j, Y g:i a',strtotime($e['created_at']))).'</time><strong>'.h($e['summary']).'</strong><span>'.h($e['display_name']??'System').'</span></li>';echo '</ul></section>';
-    $shareUrl=partner_share_url((int)$case['id']);
-    echo '<div class="detail-grid persistent-sections"><section class="card" id="case-search-settings"><h2>Assigned staff and search settings</h2><form method="post"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="update"><label>Assigned staff<select name="assigned_to" '.(can_edit()?'':'disabled').'><option value="">Unassigned</option>';foreach($staff as $s)echo '<option value="'.(int)$s['id'].'" '.((int)$case['assigned_to']===(int)$s['id']?'selected':'').'>'.h($s['display_name']).' — '.h(institution_label((string)$s['institution_name'])).'</option>';echo '</select></label><!--PARTNER_FIELDS--><div class="assigned-actions">';if(can_edit())echo '<button class="secondary">Save assignment</button>';if($shareUrl!=='')echo '<span class="permalink-actions"><button type="button" class="icon-button copy-share-link permalink-button" data-copy-share-link="'.h($shareUrl).'" aria-label="Copy permalink" title="Copy permalink"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="8" width="11" height="13" rx="2"></rect><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4"></path></svg><span>Permalink</span></button><span class="copy-share-status" role="status" aria-live="polite"></span></span>';echo '</div></form></section><section class="card"><h2>Patron contact</h2><form method="post"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="update_contact"><label>Email<input type="email" name="patron_email" value="'.h($case['patron_email']??'').'" '.(can_edit()?'':'disabled').'></label><label>Notification preference<select name="patron_notice_channel" '.(can_edit()?'':'disabled').'><option value="email" '.($case['patron_notice_channel']==='email'?'selected':'').'>Email</option><option value="none" '.($case['patron_notice_channel']==='none'?'selected':'').'>Manual / none</option></select></label>';if(can_edit())echo '<button class="secondary">Save patron contact</button>';echo '</form></section></div>';
+    echo '<div class="detail-grid persistent-sections"><section class="card" id="case-search-settings"><h2>Assigned staff and partner search settings</h2><form id="case-assignment-form" method="post"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="update"><label>Assigned staff<select name="assigned_to" '.(can_edit()?'':'disabled').'><option value="">Unassigned</option>';foreach($staff as $s)echo '<option value="'.(int)$s['id'].'" '.((int)$case['assigned_to']===(int)$s['id']?'selected':'').'>'.h($s['display_name']).' — '.h(institution_label((string)$s['institution_name'])).'</option>';echo '</select></label><div class="assigned-actions">';if(can_edit())echo '<button class="secondary">Save assignment</button>';echo '</div></form>'.$partnerFields;echo '</section><section class="card"><h2>Patron contact</h2><form method="post"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="update_contact"><label>Email<input type="email" name="patron_email" value="'.h($case['patron_email']??'').'" '.(can_edit()?'':'disabled').'></label><label>Notification preference<select name="patron_notice_channel" '.(can_edit()?'':'disabled').'><option value="email" '.($case['patron_notice_channel']==='email'?'selected':'').'>Email</option><option value="none" '.($case['patron_notice_channel']==='none'?'selected':'').'>Manual / none</option></select></label>';if(can_edit())echo '<button class="secondary">Save patron contact</button>';echo '</form></section></div>';
 }
 if($case&&can_view_patron_account($case)){
     echo '<script>
@@ -818,4 +869,5 @@ if($case&&can_edit())echo '<script>
 })();
 </script>';
 if($case)echo '<script src="assets/share-link.js?v=permalink-toast-20261204" defer></script>';
+if($partnerRequestOverlay!==null)echo claim_search_request_preview_overlay($case,$queueReturn,$partnerRequestOverlay);
 render_end();

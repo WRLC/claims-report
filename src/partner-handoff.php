@@ -176,6 +176,14 @@ function partner_handoff_public_action(string $token,array $link,string $action,
             $verified=array_slice($_SESSION['partner_handoff_verified']??[],-7,null,true);
             $verified[$hash]=time()+1800;
             $_SESSION['partner_handoff_verified']=$verified;
+            if((string)$case['partner_status']==='requested'){
+                $q=$pdo->prepare("UPDATE claims_cases SET partner_status='under_review' WHERE id=? AND partner_status='requested'");
+                $q->execute([$id]);
+                if($q->rowCount()===1){
+                    $q=$pdo->prepare('INSERT INTO case_events (case_id,actor_user_id,event_type,summary,detail_json) VALUES (?,NULL,?,?,?)');
+                    $q->execute([$id,'partner_handoff_verified','Partner search mailbox verified.',json_encode(['mailbox'=>$fresh['mailbox'],'search_step'=>case_search_request_step($case),'handoff_id'=>$hid],JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE)]);
+                }
+            }
         }elseif($action==='submit'){
             if((int)($_SESSION['partner_handoff_verified'][$hash]??0)<=time()){
                 $pdo->rollBack();return [false,'Verify the partner mailbox before sending an update.'];
@@ -272,7 +280,6 @@ function render_partner_handoff_staff(array $case,string $returnPath,string $set
     $statusTone=case_search_status_tone((string)$state['key']);
     if($notSent)$statusTone='not-sent';
     $html.='<div class="case-step-status'.($statusTone!==''?' status-'.$statusTone:'').'"><div><p class="eyebrow">'.h($title).'</p><p class="case-step-partner-library"><strong>Search library:</strong> '.h($searchLibrary).'</p><h4>'.h($state['label']).'</h4><p>'.h($state['closed']?'Case closed. Response links are no longer active.':$state['next']).'</p>';
-    if($open&&$ready&&$notSent)$html.=$form.'<button name="action" value="partner_handoff_send">Request Partner Library Search</button></form>';
     $html.='</div></div>';
     $latest=$state['latest_result'];
     if($latest){
@@ -288,7 +295,6 @@ function render_partner_handoff_staff(array $case,string $returnPath,string $set
     }
     if($open||$active){
         $html.='<details class="case-step-disclosure"><summary>Request details</summary>';
-        if($open)$html.=$settingsFields.'<div class="actions"><button class="secondary" type="submit" form="partner-settings-form">Update contact information</button></div><p class="muted">Saving contact information does not send a search request.</p>';
         if(!$ready)$html.='<p>Verified response links are unavailable on this installation. Ask the site administrator to check the partner handoff migration and HTTPS configuration.</p>';
         foreach($active as $link)$html.='<p>Active response link for <strong>'.h($link['mailbox']).'</strong>. Expires '.h(case_date($link['expires_at'],'M j, Y')).' or when the case closes.</p>';
         if($open&&$active)$html.=$form.'<button class="secondary" name="action" value="partner_handoff_revoke" onclick="return confirm(&quot;Revoke active response links?&quot;)">Revoke response links</button></form>';

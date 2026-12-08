@@ -92,19 +92,27 @@ function claim_render_preview(string $kind,array $plan,?array $case,string $retu
 function claim_render_search_request_preview(array $case,string $returnPath,array $plan,?string $warning=null): never {
     $step=(int)$plan['step'];
     $token=claim_preview_issue($_SESSION,(int)user()['id'],(int)$case['id'],$case,$plan,[],time());
-    $back=claims_case_path((int)$case['id'],$returnPath,['search'=>$step]).case_search_anchor($step);
-    render_start('Review search request');
-    echo '<section class="card claim-action-preview"><p class="eyebrow">Search '.$step.' handoff</p><h1>Review search request</h1><p>No changes have been saved or emails sent.</p>';
-    if($warning!==null)echo '<p class="flash error" role="alert">'.h($warning).'</p>';
-    echo '<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="handoff_step" value="'.$step.'"><input type="hidden" name="handoff_preview" value="'.h($token).'">';
-    echo '<h2>Search team contact</h2>'.partner_institution_field($plan['partner_name'],false,$case['loan_type']==='CLS');
-    echo '<label>Search team email<input type="text" name="partner_email" inputmode="email" maxlength="255" required value="'.h($plan['partner_email']).'"></label><p class="muted">Use work addresses separated by commas. Sending saves these contact details and enables search emails for this case.</p>';
-    echo '<label>Note for the partner (optional)<textarea name="partner_request_note" rows="3" maxlength="1000">'.h($plan['note']).'</textarea></label><p class="muted">This note goes in the email. Do not include patron information. Your staff search notes stay out of this request.</p>';
-    echo '<div class="actions"><button class="secondary" name="action" value="partner_handoff_refresh" formnovalidate>Update email preview</button></div>';
-    echo '<h2>Email preview</h2><dl><dt><strong>To</strong></dt><dd>'.h($plan['mailboxes']?implode(', ',$plan['mailboxes']):'Add a valid search team email above.').'</dd><dt><strong>Subject</strong></dt><dd>'.h($plan['subject']).'</dd></dl>';
-    echo '<p>'.nl2br(h($plan['body'])).'</p>';
-    echo '<h2>What happens next</h2><p>Each address gets a private response link. Recipients verify their mailbox before reporting Searching, Found, or Not found. The current search stays open and tracks their replies. Sending does not notify the patron, close the case, or write to Alma.</p>';
-    echo '<label class="checkbox-label"><input type="checkbox" name="confirm_partner_send" value="1" required> I reviewed the recipients and email and want to send this request.</label>';
-    echo '<div class="actions"><button name="action" value="partner_handoff_confirm">Send request</button><a class="button secondary" href="'.h($back).'">Cancel</a></div></form></section>';
-    render_end();exit;
+    $_SESSION['partner_request_preview_overlays'][(int)$case['id']]=[
+        'case_id'=>(int)$case['id'],'step'=>$step,'token'=>$token,'plan'=>$plan,'warning'=>$warning,'until'=>time()+600,
+    ];
+    $url=claims_case_path((int)$case['id'],$returnPath,['search'=>$step,'partner_request_preview'=>'1']).case_search_anchor($step);
+    redirect($url);
+}
+
+function claim_search_request_preview_overlay(array $case,string $returnPath,array $overlay): string {
+    $step=(int)$overlay['step'];$plan=$overlay['plan'];$token=(string)$overlay['token'];
+    $back=claims_case_path((int)$case['id'],$returnPath,['search'=>$step,'partner_request_cancel'=>'1']).case_search_anchor($step);
+    $html='<div class="partner-request-overlay" id="partner-request-overlay" data-cancel-url="'.h($back).'"><section class="partner-request-dialog" role="dialog" aria-modal="true" aria-labelledby="partner-request-title" tabindex="-1"><p class="eyebrow">Search '.$step.' handoff</p><h2 id="partner-request-title">Review search request</h2><p class="muted">Nothing has been saved or sent yet.</p>';
+    if(($overlay['warning']??null)!==null)$html.='<p class="flash error" role="alert">'.h((string)$overlay['warning']).'</p>';
+    $html.='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="handoff_step" value="'.$step.'"><input type="hidden" name="handoff_preview" value="'.h($token).'">';
+    $html.='<h3>Search team contact</h3>'.partner_institution_field($plan['partner_name'],false,$case['loan_type']==='CLS');
+    $html.='<label>Search team email<input type="text" name="partner_email" inputmode="email" maxlength="255" required value="'.h($plan['partner_email']).'"></label><p class="muted">Use work addresses separated by commas. Sending saves these contact details and enables search emails for this case.</p>';
+    $html.='<label>Note for the partner (optional)<textarea name="partner_request_note" rows="3" maxlength="1000">'.h($plan['note']).'</textarea></label><p class="muted">This note goes in the email. Do not include patron information. Your staff search notes stay out of this request.</p>';
+    $html.='<div class="actions"><button class="secondary" name="action" value="partner_handoff_refresh" formnovalidate>Update email preview</button></div>';
+    $html.='<div class="partner-request-email-preview"><h3>Email preview</h3><dl><dt><strong>To</strong></dt><dd>'.h($plan['mailboxes']?implode(', ',$plan['mailboxes']):'Add a valid search team email above.').'</dd><dt><strong>Subject</strong></dt><dd>'.h($plan['subject']).'</dd></dl><p>'.nl2br(h($plan['body'])).'</p></div>';
+    $html.='<h3>What happens next</h3><p>Each address gets a private response link. Recipients verify their mailbox before reporting Searching, Found, or Not found. The current search stays open and tracks their replies. Sending does not notify the patron, close the case, or write to Alma.</p>';
+    $html.='<label class="checkbox-label"><input type="checkbox" name="confirm_partner_send" value="1" required> I reviewed the recipients and email and want to send this request.</label>';
+    $html.='<div class="actions"><button name="action" value="partner_handoff_confirm">Send request</button><a class="button secondary" href="'.h($back).'">Cancel</a></div></form></section></div>';
+    $html.='<script>(()=>{const overlay=document.getElementById("partner-request-overlay");const dialog=overlay?.querySelector("[role=dialog]");if(!overlay||!dialog)return;document.body.classList.add("has-partner-request-overlay");const focusable=()=>[...dialog.querySelectorAll("a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled])")];focusable()[0]?.focus();dialog.addEventListener("keydown",event=>{if(event.key==="Escape"){event.preventDefault();location.href=overlay.dataset.cancelUrl;return;}if(event.key!=="Tab")return;const items=focusable();if(!items.length)return;const first=items[0],last=items[items.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}});overlay.addEventListener("click",event=>{if(event.target===overlay)location.href=overlay.dataset.cancelUrl;});})();</script>';
+    return $html;
 }

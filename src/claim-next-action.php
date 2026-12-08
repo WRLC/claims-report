@@ -55,9 +55,6 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved, 
         }
         $note=$isResolution?(string)($case['resolution_note']??''):(string)($case["search_{$search}_result"]??'');
         $html.='<label>'.($isResolution?'Resolution notes':'Search notes').' (optional)<textarea name="search_note" rows="2" maxlength="8000">'.h($note).'</textarea></label><div class="actions"><button>'.($isResolution?'Save resolution':'Save Search '.$search).'</button></div></form>';
-        if($search&&!$isResolution&&empty($handoff['visible'])){
-            $html.='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'" class="claim-request-search"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="handoff_step" value="'.$search.'"><button class="secondary" name="action" value="partner_handoff_send">Request Partner Library Search</button></form>';
-        }
     }
     $reopenForm='';
     if($stage==='closed'&&partner_handoff_can_manage($case))$reopenForm='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><button class="reopen-case-button" name="action" value="reopen">Reopen case</button></form>';
