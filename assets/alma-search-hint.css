@@ -1,13 +1,17 @@
 .alma-search-hint { --hint-rule: #dce5ea; }
-.alma-hint-head, .alma-hint-footer { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.6rem 1rem; align-items:center; }
-.alma-hint-head h2 { font-size:1.25rem; margin:0 0 .25rem; }
-.alma-hint-head p, .alma-hint-footer p, .alma-hint-guidance p { margin:0; }
-.alma-hint-guidance { display:flex; gap:.5rem 1rem; align-items:baseline; flex-wrap:wrap; border:1px solid #c9dce4; color:#1b4659; background:#eef6fa; padding:.9rem 1rem; margin:1rem 0; border-radius:.55rem; }
-.alma-hint-guidance[data-alma-state="transit"], .alma-hint-guidance[data-alma-state="missing"] { color:#63400b; border-color:#e9d395; background:#fff2cc; }
-.alma-hint-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr)); column-gap:1rem; row-gap:.65rem; margin:0; }
-.alma-hint-facts > div { border-inline-start:1px solid var(--hint-rule); padding-inline-start:.75rem; min-width:0; }
-.alma-hint-facts dt { color:#466070; font-size:.9rem; font-weight:600; margin-bottom:.3rem; }
+:root { --hint-rule: #d5e2e9; }
+.alma-search-hint { margin:0; }
+.alma-hint-facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1rem 1.2rem; margin:0; }
+.alma-hint-facts > div { min-width:0; border-inline-start:1px solid var(--hint-rule); padding-inline-start:.8rem; }
+.alma-hint-facts dt { color:#466070; font-size:.84rem; font-weight:700; margin-bottom:.22rem; }
 .alma-hint-facts dd { margin:0; overflow-wrap:anywhere; }
-.alma-hint-footer { border-top:1px solid var(--hint-rule); margin-top:1rem; padding-top:.9rem; }
+.alma-call-number { display:flex; align-items:center; gap:.35rem; }
+.alma-copy-call { display:inline-grid; place-items:center; flex:0 0 30px; width:30px; height:30px; padding:5px; border:0; border-radius:5px; background:transparent; color:#176d88; cursor:pointer; }
+.alma-copy-call:hover { background:#e8f0f3; }
+.alma-copy-call:focus-visible { outline:2px solid #176d88; outline-offset:2px; }
+.alma-copy-call svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:2; }
+.alma-refresh-link { margin:.65rem 0 0; padding:0; border:0; background:none; color:#176d88; font-size:.88rem; font-weight:650; text-decoration:underline; cursor:pointer; }
+.alma-hint-announcement { margin-inline-start:.6rem; color:#466070; font-size:.88rem; }
+@media(max-width:680px) { .alma-hint-facts { grid-template-columns:minmax(0,1fr); gap:.7rem; } }
 .alma-search-hint [data-alma-announcement]:empty { margin:0; }
 .alma-search-hint [hidden] { display:none !important; }

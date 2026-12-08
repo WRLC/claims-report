@@ -153,16 +153,6 @@ function case_search_anchor(int $step): string {
     return $step>=1&&$step<=4?'#search-step-'.$step:'#search-steps';
 }
 
-function render_case_search_highlight(array $case,int $step,array $handoff,string $returnPath): string {
-    if(!$step||!$handoff['visible']||$case['stage']==='closed')return render_alma_search_hint();
-    $team=trim((string)($case['partner_name']??''))?:($case['loan_type']==='local'?'Local search team':'Partner search team');
-    $href=claims_case_path((int)$case['id'],$returnPath,['search'=>$step]).case_search_anchor($step);
-    $tone=case_search_status_tone((string)($handoff['key']??''));
-    if(($handoff['label']??'')==='Request not yet sent')$tone='not-sent';
-    elseif(($handoff['key']??'')==='complete')$tone='searching';
-    return '<section class="card case-search-highlight'.($tone!==''?' status-'.$tone:'').'" aria-labelledby="search-highlight-title"><div><h2 id="search-highlight-title">Where to look next</h2><p class="case-search-highlight-label">'.h($team.' · '.$handoff['label']).'</p><p><strong>Next step:</strong> '.h($handoff['next']).'</p></div><a class="button secondary" href="'.h($href).'">Go to Search '.$step.'</a></section><details class="case-alma-disclosure"><summary>Show Alma item and shelving details</summary>'.render_alma_search_hint('Alma search locations').'</details>';
-}
-
 function render_case_search_timeline(array $case,array $states,array $links,string $returnPath,string $settings,int $selected,int $editing,bool $saved): string {
     $id=(int)$case['id'];
     $base=claims_case_path($id,$returnPath);
@@ -188,7 +178,7 @@ function render_case_search_timeline(array $case,array $states,array $links,stri
     if(!isset($opened[$selected]))$selected=$default;
     if($editing)$selected=$editing;
     if($foundSearchStep&&$selected>$foundSearchStep)$selected=$foundSearchStep;
-    $html='<section class="case-search-area card" id="search-steps" aria-labelledby="case-search-title"><div class="case-search-head"><h2 id="case-search-title">Search steps</h2><span class="muted">'.h($stage==='closed'?'Case closed':($current?'Step '.$current.' of 4':'Final resolution')).'</span></div><div class="case-search-layout"><nav class="case-search-rail" aria-label="Search timeline"><ol>';
+    $html='<section class="case-search-area" id="search-steps" aria-labelledby="case-search-title"><div class="case-search-head"><h2 id="case-search-title">Search steps</h2><strong class="case-search-step-count">'.h($stage==='closed'?'Case closed':($current?'Step '.$current.' of 4':'Final resolution')).'</strong></div><div class="case-search-layout"><nav class="case-search-rail" aria-label="Search timeline"><ol>';
     for($n=1;$n<=$visibleSearchCount;$n++){
         $status=case_search_step_status($case,$n);
         $state=$states[$n];

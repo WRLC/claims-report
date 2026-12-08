@@ -36,18 +36,12 @@
 
   function renderCard(hint = {}) {
     if (!card) return;
-    const alert = card.querySelector("[data-alma-state]");
-    alert.dataset.almaState = ["transit","hold","missing","loan","shelf","review"].includes(hint.state) ? hint.state : "unavailable";
-    update("label", hint.label || "Alma information unavailable");
-    update("cue", hint.cue || "Use the case details to plan the search. You can try refreshing Alma.");
     update("library", hint.library || "Not supplied by Alma");
     update("location-label", hint.location_label || "Shelving location");
     update("location", hint.location || "Not supplied by Alma");
     update("call", hint.call_number || "Not supplied by Alma");
     callNumber = hint.call_number || "";
-    copy.hidden = !callNumber;
-    const checked = hint.checked_at ? new Date(hint.checked_at) : null;
-    update("time", checked && !Number.isNaN(checked.getTime()) ? "Alma checked " + new Intl.DateTimeFormat(undefined, {dateStyle:"short",timeStyle:"short"}).format(checked) : "No Alma check confirmed");
+    if (copy) copy.hidden = !callNumber;
   }
 
   async function check(userRequested = false) {
@@ -80,6 +74,8 @@
     try {
       await navigator.clipboard.writeText(callNumber);
       update("announcement","Call number copied.");
+      copy.title = "Call number copied";
+      window.setTimeout(() => { copy.title = "Copy call number"; }, 1800);
     } catch {
       update("announcement","Clipboard unavailable. You can select and copy the call number.");
     }

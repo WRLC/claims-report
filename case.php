@@ -782,24 +782,21 @@ if(!$case){
         $states[$n]=case_search_handoff_state($case,$n,$history,$links[$n],$legacy,$checkedLinks);
     }
     $scope=case_search_request_step($case);
-    $finishedSearches=0;
-    for($n=1;$n<=4;$n++)if(in_array(case_search_step_status($case,$n),['not_found','complete'],true))$finishedSearches++;
-    $glanceStatus=$case['stage']==='closed'?'Case closed':(case_search_current($case)?'Search '.case_search_current($case).' is current':'Final resolution');
     $shareUrl=partner_share_url((int)$case['id']);
-    echo '<div class="page-title case-page-title"><div class="case-heading"><p class="eyebrow">'.h($case['institution_name']).' · '.h($case['item_barcode']).' · '.h(strtoupper((string)$case['loan_type'])).'</p><div class="case-title-row">';
-    if($shareUrl!=='')echo '<button type="button" class="icon-button case-patron-copy copy-share-link" data-copy-share-link="'.h($shareUrl).'" aria-label="Copy permalink" title="Copy permalink"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="8" width="11" height="13" rx="2"></rect><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4"></path></svg></button><span class="copy-share-status" role="status" aria-live="polite"></span>';
-    echo '<h1>'.h($case['item_title']).'</h1></div><p class="muted">'.h($case['patron_name']).' · '.h($case['patron_primary_id']).'</p></div><div class="page-actions"><a class="button secondary" href="'.h($queueReturn).'">← Queue</a>';
+    echo '<div class="page-actions case-page-toolbar"><a class="button secondary" href="'.h($queueReturn).'">← Queue</a>';
     if(can_manage_all_submissions())echo '<form method="post" class="delete-top" onsubmit="return confirm(\'Permanently delete case '.h($case['public_id']).'?\');"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="delete"><input type="hidden" name="confirm_delete" value="DELETE"><button class="danger">Delete case</button></form>';
-    echo '</div></div><div class="case-page-status-strip"><p id="live-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p><span class="case-page-glance">'.$finishedSearches.' of 4 searches completed · '.h($glanceStatus).'</span></div>';
-    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=next-action-no-duplicate-20261208"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=form-spacing-20261208"><script src="assets/case-search-timeline.js?v=20261207" defer></script>';
+    echo '</div><section class="card case-page-shell"><div class="case-page-overview"><div class="page-title case-page-title"><div class="case-heading"><p class="eyebrow">'.h($case['institution_name']).' · '.h($case['item_barcode']).' · '.h(strtoupper((string)$case['loan_type'])).'</p><div class="case-title-row"><h1>'.h($case['item_title']).'</h1></div><p class="muted">'.h($case['patron_name']).' · '.h($case['patron_primary_id']).'</p>';
+    if(can_edit())echo render_alma_search_hint();
+    echo '</div></div><div class="case-page-status-strip"><p id="live-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p><div class="case-page-status-actions">';
+    if($shareUrl!=='')echo '<button type="button" class="button secondary permalink-button copy-share-link" data-copy-share-link="'.h($shareUrl).'" aria-label="Copy permalink" title="Copy permalink"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="8" width="11" height="13" rx="2"></rect><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4"></path></svg><span>Permalink</span></button><span class="copy-share-status" role="status" aria-live="polite"></span>';
+    echo '</div></div></div><div class="case-page-divider" role="separator" aria-orientation="horizontal"></div>';
+    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=next-action-no-duplicate-20261208"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=case-page-step-count-20261208"><link rel="stylesheet" href="assets/alma-search-hint.css?v=case-header-item-facts-20261208"><script src="assets/case-search-timeline.js?v=20261207" defer></script>';
     if($case['stage']==='closed'){
         echo render_claim_next_action($case,$queueReturn,($_GET['saved']??'')==='search');
-    }elseif(can_edit()){
-        echo '<link rel="stylesheet" href="assets/alma-search-hint.css?v=20261207">';
-        echo render_case_search_highlight($case,$scope,$scope?$states[$scope]:[],$queueReturn);
     }
     $selected=isset($_GET['search'])?(int)$_GET['search']:-1;
     echo render_case_search_timeline($case,$states,$links,$queueReturn,'',$selected,$editSearch,($_GET['saved']??'')==='search');
+    echo '</section>';
     echo render_case_receipts($case);
     if(can_view_patron_account($case))echo '<section class="card patron-account"><h2>Patron account</h2><details id="patron-account-details" data-case-id="'.$id.'" data-url="patron-account.php?id='.$id.'"><summary>View patron account summary</summary><p class="muted account-info-status">Patron details and notes will load from Alma when expanded.</p><div class="account-info-data"></div></details></section>';
     echo '<section class="card history"><h2>Activity history</h2><ul>';foreach($history as $e)echo '<li><time>'.h(date('M j, Y g:i a',strtotime($e['created_at']))).'</time><strong>'.h($e['summary']).'</strong><span>'.h($e['display_name']??'System').'</span></li>';echo '</ul></section>';
@@ -858,7 +855,7 @@ echo '<script>
  setPartnerRequirement();
 })();
 </script>';
-if($case&&can_edit())echo '<script src="assets/alma-search-hint.js?v=20261207" data-status-url="case-live-item-status.php?id='.$id.'" defer></script>';
+if($case&&can_edit())echo '<script src="assets/alma-search-hint.js?v=case-header-item-facts-20261208" data-status-url="case-live-item-status.php?id='.$id.'" defer></script>';
 if($case&&can_edit())echo '<script>
 (()=>{
  const line=document.getElementById("case-item-status");if(!line)return;

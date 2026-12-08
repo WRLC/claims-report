@@ -50,11 +50,8 @@ function alma_search_hint(array $lookup, string $owningInstitution='', string $c
     return ['state'=>$state,'label'=>$label,'cue'=>$cue,'library'=>$library,'location'=>$location,'location_label'=>$tempKnown?'Temporary shelving location':($temporary?'Temporary location not supplied':'Shelving location'),'call_number'=>$callNumber,'checked_at'=>$checkedAt];
 }
 
-function render_alma_search_hint(string $title='Where to look next'): string {
-    return '<section class="card alma-search-hint" id="alma-search-hint" aria-labelledby="alma-search-hint-title" aria-busy="true">'
-        .'<div class="alma-hint-head"><div><h2 id="alma-search-hint-title">'.h($title).'</h2><p class="muted">Alma item information</p></div><button class="secondary" type="button" data-alma-refresh>Refresh Alma</button></div>'
-        .'<div class="alma-hint-guidance" data-alma-state="unavailable"><strong data-alma-label>Checking Alma…</strong><p data-alma-cue></p></div>'
-        .'<dl class="alma-hint-facts"><div><dt>Owning library</dt><dd data-alma-library>—</dd></div><div><dt data-alma-location-label>Shelving location</dt><dd data-alma-location>—</dd></div><div><dt>Call number</dt><dd data-alma-call>—</dd></div></dl>'
-        .'<div class="alma-hint-footer"><p class="muted" data-alma-time>No Alma check yet</p><button type="button" class="secondary" data-alma-copy hidden>Copy call number</button></div>'
-        .'<p role="status" class="muted" data-alma-announcement></p><noscript><p>The live card needs JavaScript. Look up the item directly in Alma.</p></noscript></section>';
+function render_alma_search_hint(string $title=''): string {
+    return '<section class="alma-search-hint" id="alma-search-hint" aria-label="Alma item locations" aria-busy="true">'
+        .'<dl class="alma-hint-facts"><div><dt>Owning library</dt><dd data-alma-library>Checking Alma…</dd></div><div><dt data-alma-location-label>Shelving location</dt><dd data-alma-location>Checking Alma…</dd></div><div><dt>Call number</dt><dd class="alma-call-number"><button type="button" class="alma-copy-call" data-alma-copy hidden aria-label="Copy call number" title="Copy call number"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="8" width="11" height="13" rx="2"></rect><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4"></path></svg></button><span data-alma-call>Checking Alma…</span></dd></div></dl>'
+        .'<button type="button" class="alma-refresh-link" data-alma-refresh>Refresh Alma details</button><span role="status" class="alma-hint-announcement" data-alma-announcement></span></section>';
 }
