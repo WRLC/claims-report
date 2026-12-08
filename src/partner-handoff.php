@@ -268,7 +268,8 @@ function partner_handoff_staff_result(array $case,array $post): array {
 function render_partner_handoff_staff(array $case,string $returnPath,string $settingsFields,int $step,array $state,array $active,bool $interactive): string {
     if(!partner_handoff_can_manage($case))return '';
     $ready=partner_handoff_available();
-    $title=$case['loan_type']==='local'?'Local search request':'Partner search request';
+    $finalReport=$state['outcome_changed']??false;
+    $title=$finalReport?'Partner Search Request - Final Report':($case['loan_type']==='local'?'Local search request':'Partner search request');
     $open=$interactive&&!$state['closed'];
     $opts=partner_handoff_mailboxes($case);
     $searchLibrary=trim((string)($case['partner_name']??''));
@@ -279,16 +280,36 @@ function render_partner_handoff_staff(array $case,string $returnPath,string $set
     $html='<div class="case-step-handoff" id="partner-handoff" aria-label="'.h($title).'">';
     $statusTone=case_search_status_tone((string)$state['key']);
     if($notSent)$statusTone='not-sent';
-    $html.='<div class="case-step-status'.($statusTone!==''?' status-'.$statusTone:'').'"><div><p class="eyebrow">'.h($title).'</p><p class="case-step-partner-library"><strong>Search library:</strong> '.h($searchLibrary).'</p><h4>'.h($state['label']).'</h4><p>'.h($state['closed']&&!($state['withdrawn']??false)?'Case closed. Response links are no longer active.':$state['next']).'</p>';
+    $html.='<div class="case-step-status'.($statusTone!==''?' status-'.$statusTone:'').'"><div><p class="eyebrow">'.h($title).'</p><p class="case-step-partner-library"><strong>Search library:</strong> '.h($searchLibrary).'</p><h4'.($finalReport?' class="case-step-final-outcome"':'').'>'.h($state['label']).'</h4>';
+    if(!$finalReport)$html.='<p>'.h($state['closed']&&!($state['withdrawn']??false)?'Case closed. Response links are no longer active.':$state['next']).'</p>';
+    if($finalReport&&is_array($state['final_report']??null)){
+        $report=$state['final_report'];
+        $reportNote=trim((string)$report['note']);
+        $reportNote=trim((string)preg_replace('/(?:^|\R)Request was sent as a test\.?\s*(?=$|\R)/i','',$reportNote));
+        $html.='<div class="case-step-final-report"><div class="case-step-final-report-meta"><strong>Final report</strong><span>Recorded by '.h($report['name']).($report['created_at']!==''?' · '.h(case_date($report['created_at'])):'').'</span></div>';
+        if($reportNote!=='')$html.='<p class="case-step-note">'.h($reportNote).'</p>';
+        $partnerReply=$state['latest_result']??null;
+        if(is_array($partnerReply)){
+            $replyDetails=case_search_details($partnerReply);
+            $replyText=trim((string)($replyDetails['note']??''));
+            $replyEmail=trim((string)($replyDetails['mailbox']??''));
+            if($replyText!==''&&($replyDetails['source']??'')!=='staff')$html.='<blockquote class="case-step-partner-quote"><p>“'.h($replyText).'”</p>'.($replyEmail!==''?'<cite>— '.h($replyEmail).'</cite>':'').'</blockquote>';
+        }
+        $html.='</div>';
+    }
+    if($finalReport)$html.='<p class="case-step-withdrawal-footnote">'.h($state['next']).'</p>';
     $html.='</div></div>';
-    $latest=$state['latest_result'];
+    $latest=$finalReport?null:$state['latest_result'];
     if($latest){
         $detail=case_search_details($latest);
         $source=($detail['source']??'')==='staff'?'Staff: '.($latest['display_name']??'Unknown staff'):(($detail['mailbox']??'')?:'Verified search team mailbox');
         $latestTone=case_search_status_tone((string)($detail['status']??''));
-        $html.='<div class="case-step-latest'.($latestTone!==''?' status-'.$latestTone:'').'"><p class="eyebrow">Latest response</p><strong>'.h(partner_handoff_choices()[(string)($detail['status']??'')]??'Update').'</strong><p class="muted">'.h(case_date($latest['created_at']??null).' · '.$source).'</p>';
+        $latestFromPartner=($detail['source']??'')!=='staff';
+        $latestAvatar=$latestFromPartner?'<path d="M3 21h18M5 21V6l7-4 7 4v15M9 10h.01M15 10h.01M9 14h.01M15 14h.01"/>':'<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-1.5a7 7 0 0 1 14 0V21"/>';
+        $latestSender=$latestFromPartner?'Partner search team':'Case team';
+        $html.='<div class="case-step-latest'.($latestFromPartner?' is-partner':' is-case').($latestTone!==''?' status-'.$latestTone:'').'"><span class="case-step-avatar'.($latestFromPartner?' is-partner':' is-case').'" aria-hidden="true"><svg viewBox="0 0 24 24">'.$latestAvatar.'</svg></span><div class="case-step-latest-content"><p class="eyebrow">Latest response · '.h($latestSender).'</p><strong>'.h(partner_handoff_choices()[(string)($detail['status']??'')]??'Update').'</strong><p class="muted">'.h(case_date($latest['created_at']??null).' · '.$source).'</p>';
         if(!empty($detail['note']))$html.='<p class="case-step-note">'.h($detail['note']).'</p>';
-        $html.='</div>';
+        $html.='</div></div>';
     }
     if($state['latest_sent']){
         $html.='<p class="muted"><strong>Last request sent:</strong> '.h(case_date($state['latest_sent']['created_at']??null)).'</p>';
@@ -314,9 +335,14 @@ function render_partner_handoff_staff(array $case,string $returnPath,string $set
         $html.='<details class="case-step-disclosure"><summary>Earlier correspondence ('.count($history).')</summary><ul class="case-step-correspondence">';
         foreach($history as $entry){
             $detail=case_search_details($entry);
-            $html.='<li><strong>'.h($entry['summary']).'</strong><br><small>'.h(case_date($entry['created_at']??null)).' · '.h(($detail['mailbox']??'')?:($entry['display_name']??'System')).'</small>';
+            $isPartnerReply=($entry['event_type']??'')==='partner_handoff_result'&&($detail['source']??'')!=='staff';
+            $sender=$isPartnerReply?'Partner search team':'Case team';
+            $source=trim((string)($detail['mailbox']??''))?:trim((string)($entry['display_name']??''));
+            $avatar=$isPartnerReply?'<path d="M3 21h18M5 21V6l7-4 7 4v15M9 10h.01M15 10h.01M9 14h.01M15 14h.01"/>':'<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-1.5a7 7 0 0 1 14 0V21"/>';
+            $tone=$isPartnerReply?case_search_status_tone((string)($detail['status']??'')):'';
+            $html.='<li class="case-step-correspondence-message is-'.($isPartnerReply?'partner':'case').($tone!==''?' status-'.$tone:'').'"><span class="case-step-avatar'.($isPartnerReply?' is-partner':' is-case').'" aria-hidden="true"><svg viewBox="0 0 24 24">'.$avatar.'</svg></span><div class="case-step-message-bubble"><div class="case-step-message-meta"><strong>'.h($sender).'</strong><small>'.h(case_date($entry['created_at']??null)).($source!==''?' · '.h($source):'').'</small></div><p class="case-step-message-title">'.h($entry['summary']).'</p>';
             if(!empty($detail['note']))$html.='<p class="case-step-note">'.h($detail['note']).'</p>';
-            $html.='</li>';
+            $html.='</div></li>';
         }
         $html.='</ul></details>';
     }

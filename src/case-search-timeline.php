@@ -89,6 +89,19 @@ function case_search_handoff_state(array $case,int $step,array $events,array $ac
     };
     $recordedOutcome=case_search_step_status($case,$step);
     $outcomeChanged=$withdrawn&&in_array($recordedOutcome,['complete','not_found'],true);
+    $finalReport=null;
+    if($outcomeChanged){
+        foreach($events as $event){
+            if(($event['event_type']??'')!=='search_'.$step)continue;
+            $details=case_search_details($event);
+            $finalReport=[
+                'note'=>trim((string)($details['note']??'')),
+                'name'=>trim((string)($event['display_name']??''))?:'Case team',
+                'created_at'=>(string)($event['created_at']??''),
+            ];
+            break;
+        }
+    }
     if(!$newRequest&&$withdrawn)$key=$outcomeChanged?$recordedOutcome:'withdrawn';
     $hasRequest=case_search_step_status($case,$step)==='partner_requested'||$entries||in_array($key,['requested','under_review','in_progress','complete','not_found'],true)||$active;
     $closed=($case['stage']??'')==='closed';
@@ -111,7 +124,7 @@ function case_search_handoff_state(array $case,int $step,array $events,array $ac
         $label=$withdrawn?'Request withdrawn':($revoked?'Response links revoked':'No active response link');
         $next=$withdrawn?'The request was withdrawn. No further action is needed from the partner team.':'Review and resend the request, or record the team’s reply if they sent it another way.';
     }
-    return ['key'=>$key,'label'=>$label,'next'=>$next,'visible'=>(bool)$hasRequest,'entries'=>$entries,'withdrawn'=>$withdrawn,
+    return ['key'=>$key,'label'=>$label,'next'=>$next,'visible'=>(bool)$hasRequest,'entries'=>$entries,'withdrawn'=>$withdrawn,'outcome_changed'=>$outcomeChanged,'final_report'=>$finalReport,
         'latest_result'=>$newRequest?null:$latestResult,'latest_sent'=>$newRequest?null:$latestSent,'closed'=>$closed,'revoked'=>$revoked];
 }
 

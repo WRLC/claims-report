@@ -41,13 +41,17 @@ if($partnerToken!==''||$shareToken!==''){
     $waitingTone=match((string)($c['partner_status']??'')){'requested'=>'waiting','under_review'=>'under-review','in_progress'=>'waiting','complete','not_found'=>'received',default=>'idle'};
     if($c['stage']==='closed'){$waitingMessage='This case is closed; partner response links are no longer active.';$waitingTone='closed';}
     $replyDueAt=partner_handoff_reply_due_at((int)$c['id'],(string)($c['partner_status']??''));
-    $q=db()->prepare("SELECT event_type,summary,detail_json,created_at FROM case_events WHERE case_id=? AND event_type IN ('partner_handoff_sent','partner_handoff_result','partner_handoff_delivery') ORDER BY id ASC");$q->execute([(int)$c['id']]);$publicCorrespondence=[];
+    $q=db()->prepare("SELECT event_type,summary,detail_json,created_at FROM case_events WHERE case_id=? AND event_type IN ('partner_handoff_sent','partner_handoff_result','partner_handoff_delivery','partner_handoff_revoked') ORDER BY id ASC");$q->execute([(int)$c['id']]);$publicCorrespondence=[];
     foreach($q->fetchAll() as $entry){
         $details=json_decode((string)($entry['detail_json']??''),true);$details=is_array($details)?$details:[];
         if($entry['event_type']==='partner_handoff_sent')$summary='Search request sent';
         elseif($entry['event_type']==='partner_handoff_result')$summary='Partner search team reported '.(partner_handoff_choices()[(string)($details['status']??'')]??'an update');
+        elseif($entry['event_type']==='partner_handoff_revoked')$summary=($details['reason']??'')==='owner_withdrew'||($details['reason']??'')==='outcome_changed'?'Partner search request withdrawn':'Partner response links revoked';
         else $summary=(string)$entry['summary'];
-        $publicCorrespondence[]=['time'=>(string)$entry['created_at'],'summary'=>$summary,'note'=>trim((string)($details['note']??''))];
+        $isPartnerReply=$entry['event_type']==='partner_handoff_result'&&($details['source']??'')!=='staff';
+        $sender=$isPartnerReply?'Partner search team':(($details['source']??'')==='staff'?'Staff: '.trim((string)($details['display_name']??'Case team')):'Case team');
+        $tone=$isPartnerReply?case_search_status_tone((string)($details['status']??'')):'';
+        $publicCorrespondence[]=['time'=>(string)$entry['created_at'],'summary'=>$summary,'note'=>trim((string)($details['note']??'')),'direction'=>$isPartnerReply?'partner':'case','sender'=>$sender,'tone'=>$tone];
     }
     $q=db()->prepare("SELECT template_key,status,created_at FROM notification_log WHERE case_id=? AND channel='email' AND template_key LIKE 'partner_%' ORDER BY id ASC");$q->execute([(int)$c['id']]);
     foreach($q->fetchAll() as $entry){
@@ -55,7 +59,7 @@ if($partnerToken!==''||$shareToken!==''){
         $summary=match($template){'partner_case_closed'=>'Case closure thank-you email','partner_search_by_reply'=>'Search request email','partner_update'=>'Partner case update email',default=>'Partner email'};
         if($entry['status']!=='sent')$summary.=' was not sent';
         else $summary.=' sent';
-        $publicCorrespondence[]=['time'=>(string)$entry['created_at'],'summary'=>$summary,'note'=>''];
+        $publicCorrespondence[]=['time'=>(string)$entry['created_at'],'summary'=>$summary,'note'=>'','direction'=>'case','sender'=>'Case team'];
     }
     usort($publicCorrespondence,static fn(array $a,array $b):int=>strcmp($b['time'],$a['time']));
     $statusUrl='case-live-item-status.php?'.($shareValid?'share='.rawurlencode($shareId.'.'.$shareSignature):'partner='.rawurlencode($partnerToken));$statusUrlJson=json_encode($statusUrl,JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_AMP|JSON_HEX_QUOT);
@@ -80,7 +84,7 @@ if($partnerToken!==''||$shareToken!==''){
     echo '<script>(()=>{const line=document.getElementById("public-alma-item-status");const url='.$statusUrlJson.';const render=(state,label)=>{const normalized=String(state||"unknown").replace(/_/g,"-");line.classList.remove("muted","checked-in","checked-out","checked-out-other-patron","missing","not-confirmed");line.replaceChildren();const dot=document.createElement("span");dot.className="alma-status-dot "+normalized;dot.setAttribute("aria-hidden","true");line.append(dot,document.createTextNode("Live Alma item check · "+label));if(["checked-in","checked-out","checked-out-other-patron","missing","not-confirmed"].includes(normalized))line.classList.add(normalized);else line.classList.add("muted");};fetch(url,{credentials:"omit",headers:{Accept:"application/json"}}).then(async response=>{const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||"Unable to check the item in Alma.");return result.data;}).then(status=>render(status.state,status.label||status.message||"Status unavailable")).catch(error=>render("unknown",error.message||"Unable to verify item status."));})();</script>';
     echo '<details class="card public-correspondence"><summary>Correspondence history ('.count($publicCorrespondence).')</summary>';
     if(!$publicCorrespondence)echo '<p class="muted">No partner correspondence has been recorded.</p>';
-    else{echo '<ol>';foreach($publicCorrespondence as $entry){echo '<li><time>'.h(case_date($entry['time'])).'</time><strong>'.h($entry['summary']).'</strong>';if($entry['note']!=='')echo '<p>'.nl2br(h($entry['note'])).'</p>';echo '</li>';}echo '</ol>';}
+    else{echo '<ol class="correspondence-thread">';foreach($publicCorrespondence as $entry){$direction=(string)$entry['direction'];$avatar=$direction==='partner'?'<path d="M3 21h18M5 21V6l7-4 7 4v15M9 10h.01M15 10h.01M9 14h.01M15 14h.01"/>':'<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-1.5a7 7 0 0 1 14 0V21"/>';echo '<li class="correspondence-message is-'.h($direction).(!empty($entry['tone'])?' status-'.h($entry['tone']):'').'"><span class="correspondence-avatar'.($direction==='case'?' is-case':' is-partner').'" aria-hidden="true"><svg viewBox="0 0 24 24">'.$avatar.'</svg></span><div class="correspondence-message-bubble"><div class="correspondence-message-meta"><strong>'.h($entry['sender']).'</strong><time>'.h(case_date($entry['time'])).'</time></div><p class="correspondence-message-title">'.h($entry['summary']).'</p>';if($entry['note']!=='')echo '<p class="correspondence-message-note">'.nl2br(h($entry['note'])).'</p>';echo '</div></li>';}echo '</ol>';}
     echo '</details>';
 render_end();exit;
 }
@@ -791,7 +795,7 @@ if(!$case){
     echo '<div class="case-page-status-strip"><p id="live-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p><div class="case-page-status-actions">';
     if($shareUrl!=='')echo '<button type="button" class="button secondary permalink-button copy-share-link" data-copy-share-link="'.h($shareUrl).'" aria-label="Copy permalink" title="Copy permalink"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="8" width="11" height="13" rx="2"></rect><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4"></path></svg><span>Permalink</span></button><span class="copy-share-status" role="status" aria-live="polite"></span>';
     echo '</div></div></div><div class="case-page-divider" role="separator" aria-orientation="horizontal"></div>';
-    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=next-action-no-duplicate-20261208"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=partner-search-icon-20261208"><link rel="stylesheet" href="assets/alma-search-hint.css?v=alma-overview-20261208"><script src="assets/case-search-timeline.js?v=20261207" defer></script>';
+    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=next-action-no-duplicate-20261208"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=partner-chat-case-color-20261208"><link rel="stylesheet" href="assets/alma-search-hint.css?v=alma-overview-20261208"><script src="assets/case-search-timeline.js?v=20261207" defer></script>';
     if($case['stage']==='closed'){
         echo render_claim_next_action($case,$queueReturn,($_GET['saved']??'')==='search');
     }
