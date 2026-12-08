@@ -32,8 +32,8 @@ echo strtr(<<<'HTML'
 <section class="card tutorial-section" id="queue">
   <h2>Work from the queue</h2>
   <p>The queue opens on active cases. Use <strong>Closed cases</strong> to review resolved cases. Users see cases they can manage; super users and admins can filter the queue by institution or view all institutions.</p>
-  <p>Rows summarize the patron and case reference, institution, item, case type, partner library, current status, next action, assigned staff, and creation or update time. Open a case from its case reference. The copy icon beside the case/patron information copies a shareable permalink URL; a brief confirmation appears when the URL is copied. You can also copy it from the icon next to the item title on the case page.</p>
-  <p>Select <strong>New case</strong> to open a claim. Use the queue’s active and closed views to return to work that is due or review past outcomes.</p>
+  <p>Under <strong>Overall status</strong>, a partner badge distinguishes a request awaiting response, a request under review, and a search in progress. Use <strong>Waiting on search team</strong> to see outstanding requests, or <strong>Search team results</strong> to find reports that need staff review. The <strong>Next action</strong> link opens the case.</p>
+  <p>Find a case by number, barcode, or title, then open it by selecting its case reference. The copy icon in <strong>Case / Patron</strong> copies a read-only link. Select <strong>New case</strong> to open a claim.</p>
   {{queue}}
 </section>
 
@@ -54,16 +54,19 @@ echo strtr(<<<'HTML'
 
 <section class="card tutorial-section" id="searches">
   <h2>Use the Search steps timeline</h2>
-  <p>The case page organizes work into Search 1 through Search 4 and Final Resolution. The left timeline shows each step’s result, date, and whether it includes a partner search request. Select an available step to view its details without losing your place on the page. Locked future steps become available as the case progresses.</p>
+  <h3>Read the case overview</h3>
+  <p>The case header shows the case type, Open or Closed status, case reference, institution, barcode, item title, and patron. The item details below list the owning library, shelving location, and call number from Alma when available. Use the icon beside the call number to copy it. Select <strong>Permalink</strong> next to the live item status to copy the read-only case link. The Alma check runs when the case page loads.</p>
+  {{case-overview}}
+  <p><strong>Search steps</strong> shows progress through four searches. The rail marks which step is current, which searches have recorded results, and which include a partner request. Select an available step to review it; future steps unlock as the case progresses.</p>
   <h3>Record a staff search</h3>
   <ol>
-    <li>Open the current step and choose the search outcome. Record <strong>Not found</strong> to continue to the next step, or <strong>Item found</strong> when the item is located.</li>
-    <li>Record where staff looked and any useful notes. Set or adjust the due date for the next action.</li>
-    <li>Save the search. The timeline records the result and date, and the next step becomes available as appropriate.</li>
+    <li>Open the current step and choose a <strong>Search outcome</strong>. In Searches 1–3, choose <strong>Not found — continue searching</strong> when the item is still missing. Choose <strong>Item found</strong> when it is located.</li>
+    <li>Mark the <strong>Places checked</strong> and add any useful <strong>Search notes</strong>. Both are optional.</li>
+    <li>Select <strong>Save Search</strong> for that step. A continuing search advances the timeline. A closing result opens a preview so you can review the changes before confirming.</li>
   </ol>
   <p>Before closing a case as found, the tracker checks the item’s live Alma status against the patron on the claim. Review any status warning in Alma. If Alma shows the item checked out to another patron, the staff case page displays that patron’s barcode and institution; those details are not shown on public pages.</p>
-  <p>When a search step records <strong>Item found</strong> and the case is resolved, the timeline marks that step with a green check and hides later searches that were never needed. The <strong>Where to look next</strong> panel summarizes the current step and its status; it is replaced by the <strong>Case closed</strong> panel when the case is closed.</p>
-  <p>Use <strong>Edit</strong> on a saved search to revise its notes or due date. Editing notes does not change the result or send email. Changes that affect a partner request are handled by the request withdrawal workflow below.</p>
+  <p>When a case closes as found, the <strong>Case closed</strong> summary shows the final result and the timeline marks the successful step with a check. Later searches that were never needed are hidden.</p>
+  <p>Use <strong>Edit</strong> or <strong>Edit notes</strong> on a saved search to revise its notes. If it is the current step, the edit form also offers its due date. Editing notes does not change the outcome or send email.</p>
   {{searches}}
 </section>
 
@@ -78,32 +81,33 @@ echo strtr(<<<'HTML'
     <li>In the review overlay, confirm the partner library and recipient addresses. Add an optional note for the partner. This note is included in the email; do not include patron information.</li>
     <li>If you change the contact or note, select <strong>Update email preview</strong>. Review the recipients and email, check the confirmation box, then select <strong>Send request</strong>. Sending saves the contact details and sends the request. The case remains on the same search step.</li>
   </ol>
-  <p>After sending, the status becomes <strong>Request Sent · Awaiting Response</strong>. The initial response deadline is one week from sending. Once a partner verifies a mailbox and opens the case page, the status changes to <strong>Request Under Review</strong>. Their first update can report <strong>Searching</strong>, <strong>Found</strong>, or <strong>Not found</strong>. A received result remains for the case owner to review and record in the case workflow; it does not silently close the claim.</p>
-  <p>A <strong>Searching</strong> or <strong>Not found</strong> report extends the displayed reply deadline by one week. A <strong>Found</strong> report clears that deadline. The case owner receives an email when a partner submits an update. Review the partner’s reported location and note, then decide whether to continue searching, record the result, or take another action.</p>
+  <p>Follow the request on the same search step. <strong>Request Sent · Awaiting Response</strong> means the tracker has sent the request and is awaiting confirmation. <strong>Request Under Review</strong> means a recipient verified their work mailbox. If they report <strong>Searching</strong>, wait for their final report. If they report <strong>Found</strong>, verify the item and its check-in in Alma before recording <strong>Item found</strong>. If they report <strong>Not found</strong>, review the places checked and use the appropriate search outcome. A partner report does not close the claim on its own.</p>
+  <p>The partner-facing pages show the initial reply deadline one week from sending, in the case institution’s time zone. A <strong>Searching</strong> or <strong>Not found</strong> report adds a week to that displayed deadline; a <strong>Found</strong> report clears it. If a reply comes by phone or email instead, use <strong>Record a reply received by email or phone</strong>. This records the report without closing the case, notifying the patron, or changing Alma.</p>
   {{partner-send}}
   <h3>Withdraw a request</h3>
   <ol>
     <li>On the current requested search step, choose <strong>Edit</strong>. The edit form includes the partner request withdrawal control.</li>
     <li>Add an optional note for the partner correspondence and submit <strong>Withdraw partner search request</strong>.</li>
   </ol>
-  <p>Withdrawing revokes active response links, records the withdrawal in partner correspondence, and emails the partner contacts if a request was sent. The email says their help is no longer required at this time. The case stays on the same search step, and the partner request mode is removed. This withdrawal process does not ask you to select a search outcome. You can later send a new request from the current step if needed.</p>
+  <p>Withdrawing revokes active response links and records the withdrawal. If the request was sent, the tracker attempts to email the recorded recipients; check <strong>Save and delivery</strong> for the mail outcome. The case stays on the same step, and no search result is recorded. You can send a new request later if needed.</p>
+  <p>When staff record a search outcome on a step with an active partner request, the request is withdrawn and that saved step can show <strong>Partner Search Request - Final Report</strong>. This shows the staff-recorded result and note, who recorded it, and the partner’s quoted note when available.</p>
   <p><strong>Revoke response links</strong> is a separate control for invalidating active links while managing the request. Review its warning before confirming. Revoking links does not itself advance the search sequence.</p>
   {{partner-withdraw}}
 </section>
 
 <section class="card tutorial-section" id="correspondence">
   <h2>Email and correspondence history</h2>
-  <p>The case page’s partner request panel shows its current status, the partner library, the latest response, the request date, and the response deadline where applicable. Expand <strong>Earlier correspondence</strong> to see prior requests, replies, notes, and delivery history. The section is collapsed by default to keep the current action clear.</p>
-  <p>The case’s <strong>Activity history</strong> records broader case events, such as assignments, search updates, email outcomes, and internal notes. It is also collapsed by default. Use both histories when checking what was sent, what the partner reported, and when the case changed.</p>
+  <p>Open the originating search to see the partner library, request status, last send, and <strong>Latest response</strong>. Expand <strong>Earlier correspondence</strong> for the full record. The conversation groups entries as <strong>Case team</strong> or <strong>Partner search team</strong>, with timestamps and notes so you can see who said what.</p>
+  <p>Expand <strong>Activity history</strong> below the search steps for broader events such as assignments, search changes, and Alma updates. Check <strong>Save and delivery</strong>, when available, to see whether the mail server accepted a notification. A recorded response or a withdrawn link does not tell you whether someone received an email.</p>
   {{correspondence}}
-  <p>Partner email messages include a case link and explain why the recipient is receiving the message, what to check, how to verify their work email, and how to report updates. The link is for tracking and viewing the record; no staff account is needed. Save the email and use its case-specific response link to return. Response links expire after 30 days or when the case closes. Each address has its own link.</p>
-  <p>When a case closes after partner correspondence, the partner contacts are emailed a thank-you for their assistance. Reopening a case can send a brief notice if partner notifications are enabled, but it does not send a new search request or create an awaiting-response state. The partner is contacted again only if a new request is sent.</p>
+  <p>The request email names the library and search type, identifies the item, and explains how to use <strong>Report search progress or result</strong>. Save that email if you need to return. Each recipient has their own response link. Links expire after 30 days or can stop working earlier if revoked or the case closes.</p>
+  <p>Closing a case may send a thank-you or withdrawal notice, depending on how the search ended. Reopening can send a brief notice if partner notifications are enabled, but it does not send a new search request or leave staff waiting for a response.</p>
 </section>
 
 <section class="card tutorial-section" id="shared-pages">
   <h2>Shareable pages: permalink and partner response page</h2>
   <h3>Read-only case permalink</h3>
-  <p>Copy the permalink from the icon beside the case/patron in the queue or from the icon next to the item title on the case page. The icon copies the URL and confirms when it succeeds. Share it only with people who need the case information. No account is needed to view it.</p>
+  <p>Copy the permalink using the icon in the queue’s <strong>Case / Patron</strong> column or the <strong>Permalink</strong> button beside the live Alma status on the case page. A confirmation appears when the link is copied. No account is needed to view it, so share it only with people who need the case information.</p>
   <p>The permalink shows item details, barcode, call number, case type, current status, last update, partner reply deadline when relevant, live Alma item status, and assigned case owner contact information. Its correspondence history is collapsed by default. It is read-only: visitors cannot submit search results or change the case. It does not reveal the other patron’s barcode or institution if Alma reports that the item is checked out to someone else. A permalink can still display a closed case for tracking.</p>
   {{permalink}}
   <h3>Partner search response page</h3>
@@ -114,7 +118,7 @@ echo strtr(<<<'HTML'
     <li>Enter the code and select <strong>Verify code</strong>. No account or password is required.</li>
     <li>Choose the search result, add an optional note about where the team looked or what they found, and select <strong>Send update</strong>. Do not include patron names, contact details, or account information.</li>
   </ol>
-  <p>After verification, the page can be revisited through the same email link to send multiple updates while the case remains open. The correspondence history is at the bottom of the page and collapsed by default. When the case is closed, response links are no longer active.</p>
+  <p>After verification, use the same email link to send more updates while it is active. Expand <strong>Correspondence history</strong> at the bottom to review prior reports and case messages. A closed case has no active response links.</p>
   {{respond}}
 </section>
 
@@ -128,10 +132,10 @@ echo strtr(<<<'HTML'
 <section class="card tutorial-section" id="close-reopen">
   <h2>Close and reopen cases</h2>
   <h3>Close a case</h3>
-  <p>Record an item-found result to close as found. If the final search is not found, complete Final Resolution and close as not found. Review the planned changes and email recipients on the confirmation screen before confirming. The closed card shows the final resolution and closing date, uses a green success treatment, and offers <strong>Reopen case</strong>. If partner correspondence exists, the partner contacts receive a thank-you email when the case closes.</p>
+  <p>Choose <strong>Item found</strong> to close as found. If Search 4 is unsuccessful, choose <strong>Not found — close case</strong> and select <strong>Save Search 4</strong>. If an older case already shows a separate <strong>Final resolution</strong> step, record the outcome there instead. Review the planned changes and recipients before confirming. The <strong>Case closed</strong> panel shows the outcome, closing date, and any resolution notes. Staff who can edit the case can use <strong>Reopen case</strong> there.</p>
   {{close}}
   <h3>Reopen a case</h3>
-  <p>Select <strong>Reopen case</strong>, review the planned changes and recipients, then confirm. The case returns to the first unfinished search. Reopening does not write a new Alma note and does not send a search request. If partner email notifications are enabled, partners are told only that the case reopened and that they will be contacted if their help is needed. No “awaiting response” state is created by reopening.</p>
+  <p>Select <strong>Reopen case</strong>, review the planned changes and recipients, then confirm. The case returns to the first unfinished search, or to <strong>Final resolution</strong> if all four searches already have results. Reopening does not write a new Alma note or send a new search request. If partner email notifications are enabled, the tracker can send a notice that the case reopened; wait to send a new request until help is needed.</p>
   {{reopen}}
 </section>
 
@@ -142,7 +146,7 @@ echo strtr(<<<'HTML'
   <h3>Accounts and roles</h3>
   <p>Admins can find accounts, create accounts, update institution and role, activate or deactivate access, and set replacement passwords. Super users can manage eligible accounts within their institution. New users must complete email verification and password setup before signing in.</p>
   <h3>Usage and case review</h3>
-  <p>Super users and admins can use the usage dashboard for aggregate activity. Use the queue, case timeline, correspondence panels, and activity history for case-level follow-up. If an email or Alma update did not complete, review the recorded notification or activity outcome before trying again.</p>
+  <p>Super users and admins can filter the dashboard by institution and date range. The date range filters cases by when they were opened, not when they were closed. The found percentage is calculated from closed cases in that selection. Use the queue, search timeline, correspondence, and activity history for individual cases.</p>
   {{admin}}
 </section>
 <p class="tutorial-return"><a href="index.php">Back to the claims queue</a></p>
@@ -153,7 +157,7 @@ HTML
         ['header', 'Staff navigation', 'The header links to About, Tutorial, and the Resource Sharing Contact List.', 1460, 76],
     ]),
     '{{queue}}' => tutorial_screenshots([
-        ['queue', 'Active cases and worklist views', 'Use the queue filters and look up a case by number, barcode, or title.', 1460, 841],
+        ['queue', 'Active cases and partner search status', 'The queue shows worklist filters and a separate partner badge beneath the current case status.', 1700, 1029],
     ]),
     '{{create-lookup}}' => tutorial_screenshots([
         ['intake-lookup', 'Start with the Alma primary ID', 'The Find patron form is the first step after choosing New case.', 1460, 285],
@@ -163,34 +167,38 @@ HTML
         ['intake-workflow', 'Confirm the case type and assignment', 'Workflow and notifications fields include the owner, case type, search team contact, and search email preference.', 1460, 715],
         ['intake-preview', 'Review the opening notice', 'The confirmation lists planned notices and Alma changes before the case is saved.', 1460, 678],
     ]),
+    '{{case-overview}}' => tutorial_screenshots([
+        ['case-header', 'Case overview and live Alma item check', 'The case title, status, barcode and patron appear above the Alma library, shelving location, call number and Permalink.', 1700, 660],
+    ]),
     '{{searches}}' => tutorial_screenshots([
-        ['alma', 'Where to look next', 'The card shows an Alma location, call number, and suggested first places to check.', 1460, 350],
-        ['record', 'Record the current search', 'The Search 1 form shows the outcome, places checked, optional notes, and the save button.', 1260, 1037],
-        ['request', 'Search 2 becomes available', 'The rail shows Search 1 as Not found, Search 2 as current, and future steps locked.', 1460, 396],
+        ['record', 'Record the current search', 'Choose a search outcome, mark where you looked, and add optional notes before saving.', 1700, 1078],
+        ['request', 'Search 2 becomes available', 'Search 1 is marked Not found. Search 2 is current; later searches are locked.', 1700, 1078],
     ]),
     '{{partner-settings}}' => tutorial_screenshots([
-        ['settings', 'Assigned staff and partner search settings', 'Assignment and partner search settings are saved separately. Case type, library, and email appear below the assignment.', 837, 905],
+        ['settings', 'Assigned staff and partner search settings', 'Assignment and partner search settings are saved separately. Case type, library, and email appear below the assignment.', 1172, 1264],
     ]),
     '{{partner-send}}' => tutorial_screenshots([
-        ['review', 'Review the search request on the case page', 'The review overlay includes editable team contact, partner-facing note, and email preview.', 1290, 1066],
-        ['confirm', 'Confirm and send', 'The confirmation checkbox and Send request button appear below the email preview.', 1264, 342],
-        ['tracking', 'Follow the request on the originating search', 'Where to look next and Search 2 report that the search team is still looking.', 1460, 1091],
+        ['review', 'Review the search request on the case page', 'The review overlay includes editable team contact, partner-facing note, and email preview.', 1700, 1672],
+        ['confirm', 'Confirm and send', 'The confirmation checkbox and Send request button appear below the email preview.', 1700, 757],
+        ['tracking', 'Follow the request on the originating search', 'Search 2 shows that the partner is searching and staff should wait for their final report.', 1700, 1194],
+        ['found-review', 'Verify a partner report marked Found', 'The open search shows the partner’s reported result and prompts staff to verify the item in Alma.', 1626, 1154],
     ]),
     '{{partner-withdraw}}' => tutorial_screenshots([
-        ['withdraw', 'Withdraw a current request', 'Edit the search step to reveal the withdrawal button and optional note to the partner.', 1185, 372],
-        ['link-management', 'Manage active response links', 'Request details shows the last send, recipient, expiration, and Revoke response links.', 1185, 308],
+        ['withdraw', 'Withdraw a current request', 'Edit the search step to reveal the withdrawal button and optional note to the partner.', 1570, 554],
+        ['link-management', 'Manage active response links', 'Request details lists the active recipient, link expiration, and the Revoke response links button.', 1626, 468],
+        ['partner-final-report', 'Review a recorded final report', 'The completed step separates the staff-recorded outcome and note from the partner’s quoted report.', 1626, 876],
     ]),
     '{{correspondence}}' => tutorial_screenshots([
-        ['correspondence', 'Earlier partner correspondence', 'The expanded history lists earlier events, including the sent request and partner mailbox verification.', 1185, 222],
-        ['activity', 'Case activity history', 'The expanded staff history records search, partner, and notification events.', 1460, 522],
+        ['correspondence', 'Earlier partner correspondence', 'The expanded conversation labels updates from the case team and the partner search team.', 1626, 738],
+        ['activity', 'Case activity history', 'Expand Activity history to see broader events in the case.', 1700, 513],
     ]),
     '{{permalink}}' => tutorial_screenshots([
-        ['case-header', 'Copy the read-only link', 'The case header has a copy icon next to the item title.', 1460, 174],
-        ['permalink', 'Read-only tracking view', 'The public permalink shows item and case progress, case owner, and a tracking-only notice.', 1460, 935],
+        ['permalink', 'Read-only tracking view', 'The public permalink shows the item, case progress, case owner, and a tracking-only notice.', 1700, 1104],
+        ['public-correspondence', 'Read prior messages on the shared page', 'The expanded Correspondence history distinguishes messages from the case team and the partner search team.', 1700, 573],
     ]),
     '{{respond}}' => tutorial_screenshots([
-        ['verify', 'Verify the receiving mailbox', 'The response page offers Email a verification code and Verify code without requiring an account.', 1460, 792],
-        ['reply', 'Send the search team’s result', 'The verified form has the search result, optional note, and Send update.', 1460, 797],
+        ['verify', 'Verify the receiving mailbox', 'The response page offers Email a verification code and Verify code without requiring an account.', 1700, 945],
+        ['reply', 'Send the search team’s result', 'The verified form has the search result, optional note, and Send update.', 1700, 950],
     ]),
     '{{patron}}' => tutorial_screenshots([
         ['patron-contact', 'Patron notification and Alma note controls', 'Staff can update email preferences and add a separate internal note to Alma.', 837, 905],
@@ -198,7 +206,7 @@ HTML
     ]),
     '{{close}}' => tutorial_screenshots([
         ['close', 'Review before closing', 'The closure preview lists notice recipients, the outcome, and what will change in Alma.', 1460, 791],
-        ['closed', 'Closed case and timeline', 'An item-found case shows its recorded resolution and the Reopen case action.', 1460, 668],
+        ['closed', 'Closed case and timeline', 'The Case closed panel summarizes the found result and offers Reopen case. The timeline retains the completed searches.', 1700, 1918],
     ]),
     '{{reopen}}' => tutorial_screenshots([
         ['reopen', 'Review before reopening', 'Reopening has a confirmation screen with notice recipients and planned changes.', 1460, 791],
@@ -206,7 +214,7 @@ HTML
     '{{admin}}' => tutorial_screenshots([
         ['contacts', 'Resource Sharing Contact List', 'The directory organizes contact information by institution and case type.', 1460, 391],
         ['admin', 'User accounts', 'The admin view shows account search, roles, institutions, and account creation.', 1460, 802],
-        ['usage', 'Usage dashboard', 'The dashboard summarizes cases and outcomes for the selected institution and date range.', 1460, 804],
+        ['usage', 'Usage dashboard', 'The dashboard summarizes cases and outcomes for the selected institution and date range.', 1700, 1354],
     ]),
 ]);
 render_end();
