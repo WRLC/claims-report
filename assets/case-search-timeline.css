@@ -15,7 +15,7 @@ main:has(.case-page-shell) { margin-top:20px; }
 .case-page-patron svg { flex:0 0 24px; width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; }
 .case-page-delete { flex:0 0 auto; margin:0; }
 .case-page-delete .danger { width:auto; white-space:nowrap; }
-.case-page-overview { padding:clamp(1rem, 2.4vw, 1.75rem); border-bottom:5px solid #102f45; background:#edf4f7; color:#172b3a; }
+.case-page-overview { position:relative; padding:clamp(1rem, 2.4vw, 1.75rem); border-top:4px solid #3c9293; border-bottom:5px solid #102f45; background:linear-gradient(145deg,#edf3f6 0%,#f5f8fa 100%); color:#172b3a; box-shadow:inset 0 1px 0 rgb(255 255 255 / 90%),0 7px 18px rgb(16 47 69 / 8%); }
 .case-page-divider { margin:0 clamp(1rem, 2.4vw, 1.75rem); border-top:1px solid #d6e2e9; }
 .case-search-area { margin:0; padding:clamp(1rem, 2.4vw, 1.75rem); border:0; border-radius:0; background:transparent; box-shadow:none; --rail-ink:#1b3145; --rail-muted:#536579; --rail-edge:#d3dee9; --rail-teal:#09655b; --rail-tint:#e8f6f1; }
 .case-search-head,.case-search-card-head,.case-search-highlight { display:flex; align-items:flex-start; justify-content:space-between; gap:.8rem; }
@@ -58,6 +58,8 @@ main:has(.case-page-shell) { margin-top:20px; }
 .case-rail-label small.case-rail-partner-request { display:flex; align-items:center; gap:.3rem; margin-top:.12rem; color:#31586a; font-weight:700; }
 .case-rail-partner-request svg { flex:0 0 .85rem; width:.85rem; height:.85rem; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .case-rail-label small.case-rail-date { margin-top:.12rem; color:var(--rail-muted); font-size:.78rem; }
+.case-rail-label small.case-rail-reopened { display:flex; align-items:center; gap:.3rem; margin-top:.16rem; color:#76561a; font-size:.76rem; font-weight:750; }
+.case-rail-reopened svg { flex:0 0 .82rem; width:.82rem; height:.82rem; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .case-rail-step.is-selected { box-shadow:inset 0 0 0 1px #607c91; }
 .case-rail-step.is-editing { background:#e9efff; border-color:#658ae0; box-shadow:none; }
 .case-rail-step.is-editing .case-rail-number { background:#2851ae; }

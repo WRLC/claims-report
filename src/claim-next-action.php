@@ -34,14 +34,19 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved, 
     $isResolution=$stage==='resolution';
     $title=$stage==='closed'?'Case closed':($search?'Record Search '.$search:($isResolution?'Record final resolution':'Review next step'));
     $closedTone=$stage==='closed'?match((string)($case['resolution']??'')){'complete'=>'case-closed-found','not_found'=>'case-closed-not-found',default=>''}:'';
-    $html='<section class="'.($embedded?'case-search-inline-action ':'card ').'claim-next-action'.($stage==='closed'?' case-closed'.($closedTone!==''?' '.$closedTone:''):'').'" aria-labelledby="claim-next-title"><div class="claim-next-heading"><div><p class="eyebrow">'.($saved?'Search saved':'Next action').'</p></div>';
-    if($embedded&&$search){
-        $html.='<aside class="claim-next-info-card"><div><strong id="claim-next-title">'.h($title).'</strong><span>'.h($owner).'</span>'.($date?'<span>Due '.h(app_format_datetime($date,'M j, Y')).'</span>':'').'</div></aside>';
+    $html='<section class="'.($embedded?'case-search-inline-action ':'card ').'claim-next-action'.($stage==='closed'?' case-closed'.($closedTone!==''?' '.$closedTone:''):'').'" aria-labelledby="claim-next-title">';
+    if($stage==='closed'){
+        $html.='<div class="claim-next-heading"><div><h2 id="claim-next-title">Case closed</h2></div><p class="muted">'.h($owner).'</p></div>';
     }else{
-        $html.='<div><'.($embedded?'h4':'h2').' id="claim-next-title">'.h($title).'</'.($embedded?'h4':'h2').'><p class="muted">'.h($owner).'</p></div>';
-        if($stage!=='closed')$html.='<span class="badge">'.h($label).'</span>';
+        $html.='<div class="claim-next-heading"><div><p class="eyebrow">'.($saved?'Search saved':'Next action').'</p></div>';
+        if($embedded&&$search){
+            $html.='<aside class="claim-next-info-card"><div><strong id="claim-next-title">'.h($title).'</strong><span>'.h($owner).'</span>'.($date?'<span>Due '.h(app_format_datetime($date,'M j, Y')).'</span>':'').'</div></aside>';
+        }else{
+            $html.='<div><'.($embedded?'h4':'h2').' id="claim-next-title">'.h($title).'</'.($embedded?'h4':'h2').'><p class="muted">'.h($owner).'</p></div>';
+            $html.='<span class="badge">'.h($label).'</span>';
+        }
+        $html.='</div>';
     }
-    $html.='</div>';
     if($stage==='closed'){
         $resolution=match((string)($case['resolution']??'')){'complete'=>'Item found','not_found'=>'Item not found',default=>'Case closed'};
         $closedAt=trim((string)($case['closed_at']??''));$closedTime=$closedAt!==''?app_format_datetime($closedAt):'Date unavailable';

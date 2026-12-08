@@ -170,11 +170,36 @@ function case_search_events(PDO $pdo,int $id): array {
     $q->execute([$id]);return $q->fetchAll();
 }
 
+/** Pair each reopen event with the immediately preceding case-closing search outcome. */
+function case_search_reopened_steps(array $events): array {
+    $steps=[];$pendingReopen=null;
+    foreach($events as $event){
+        if(($event['event_type']??'')==='reopened'){
+            $pendingReopen=$event;
+            continue;
+        }
+        if($pendingReopen===null)continue;
+        $type=(string)($event['event_type']??'');
+        $step=0;
+        if($type==='resolution')$step=4;
+        elseif(preg_match('/^search_([1-4])$/D',$type,$matches)){
+            $candidate=(int)$matches[1];
+            $summary=strtolower((string)($event['summary']??''));
+            if(str_contains($summary,'item found')||($candidate===4&&str_contains($summary,'item not found')))$step=$candidate;
+        }
+        if($step>0){
+            if(!isset($steps[$step]))$steps[$step]=(string)($pendingReopen['created_at']??'');
+            $pendingReopen=null;
+        }
+    }
+    return $steps;
+}
+
 function case_search_anchor(int $step): string {
     return $step>=1&&$step<=4?'#search-step-'.$step:'#search-steps';
 }
 
-function render_case_search_timeline(array $case,array $states,array $links,string $returnPath,string $settings,int $selected,int $editing,bool $saved): string {
+function render_case_search_timeline(array $case,array $states,array $links,string $returnPath,string $settings,int $selected,int $editing,bool $saved,array $events=[]): string {
     $id=(int)$case['id'];
     $base=claims_case_path($id,$returnPath);
     $stage=(string)$case['stage'];
@@ -182,6 +207,7 @@ function render_case_search_timeline(array $case,array $states,array $links,stri
     $owner=partner_handoff_can_manage($case);
     $scope=case_search_request_step($case);
     $legacy=case_search_legacy_step($case);
+    $reopenedSteps=case_search_reopened_steps($events);
     $foundSearchStep=0;
     if($stage==='closed'&&($case['resolution']??'')==='complete'){
         for($n=1;$n<=4;$n++)if(case_search_step_status($case,$n)==='complete'){$foundSearchStep=$n;break;}
@@ -231,6 +257,11 @@ function render_case_search_timeline(array $case,array $states,array $links,stri
         $entry='<span class="case-rail-number" aria-hidden="true">'.$number.'</span><span class="case-rail-label"><strong>Search '.$n.'</strong><small>'.h($label).($n===$current&&$label!=='Current step'?' · Current':'').'</small>';
         if($partnerSearchStep)$entry.='<small class="case-rail-partner-request"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5M8 9h.01M12 9h.01M16 9h.01M8 12h.01M12 12h.01M16 12h.01"></path></svg><span>Partner search request</span></small>';
         if($stepDateTime!==null)$entry.='<small class="case-rail-date"><time datetime="'.h(date('Y-m-d',$stepDateTime)).'">'.h($stepDateLabel.' '.date('m/d/y',$stepDateTime)).'</time></small>';
+        if(isset($reopenedSteps[$n])){
+            $reopenedAt=app_datetime_timestamp($reopenedSteps[$n]);
+            $reopenedLabel='Case reopened'.($reopenedAt!==null?' '.date('m/d/y',$reopenedAt):'');
+            $entry.='<small class="case-rail-reopened"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.6 9a7 7 0 0 1 11.8-2L20 12M4 12l2.6 5a7 7 0 0 0 11.8-2"></path></svg><span>'.h($reopenedLabel).'</span></small>';
+        }
         $entry.='</span>';
         if($unlocked){
             $url=claims_case_path($id,$returnPath,['search'=>$n]);

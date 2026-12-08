@@ -795,12 +795,12 @@ if(!$case){
     echo '<div class="case-page-status-strip"><p id="live-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p><div class="case-page-status-actions">';
     if($shareUrl!=='')echo '<button type="button" class="button secondary permalink-button copy-share-link" data-copy-share-link="'.h($shareUrl).'" aria-label="Copy permalink" title="Copy permalink"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="8" width="11" height="13" rx="2"></rect><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4"></path></svg><span>Permalink</span></button><span class="copy-share-status" role="status" aria-live="polite"></span>';
     echo '</div></div></div><div class="case-page-divider" role="separator" aria-orientation="horizontal"></div>';
-    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=next-action-no-duplicate-20261208"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=partner-chat-case-color-20261208"><link rel="stylesheet" href="assets/alma-search-hint.css?v=alma-overview-20261208"><script src="assets/case-search-timeline.js?v=20261207" defer></script>';
+    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=next-action-no-duplicate-20261208"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=search-reopened-marker-20261208"><link rel="stylesheet" href="assets/alma-search-hint.css?v=alma-overview-effects-20261208"><script src="assets/case-search-timeline.js?v=20261207" defer></script>';
     if($case['stage']==='closed'){
         echo render_claim_next_action($case,$queueReturn,($_GET['saved']??'')==='search');
     }
     $selected=isset($_GET['search'])?(int)$_GET['search']:-1;
-    echo render_case_search_timeline($case,$states,$links,$queueReturn,'',$selected,$editSearch,($_GET['saved']??'')==='search');
+    echo render_case_search_timeline($case,$states,$links,$queueReturn,'',$selected,$editSearch,($_GET['saved']??'')==='search',$history);
     echo '</section>';
     echo render_case_receipts($case);
     if(can_view_patron_account($case))echo '<section class="card patron-account"><h2>Patron account</h2><details id="patron-account-details" data-case-id="'.$id.'" data-url="patron-account.php?id='.$id.'"><summary>View patron account summary</summary><p class="muted account-info-status">Patron details and notes will load from Alma when expanded.</p><div class="account-info-data"></div></details></section>';
