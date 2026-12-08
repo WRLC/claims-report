@@ -1,0 +1,95 @@
+.tutorial-demo-note {
+    margin: 0 0 1.25rem;
+    color: #3e5161;
+}
+
+.tutorial-screenshots {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+    align-items: start;
+    gap: 1rem;
+    margin: 1.15rem 0 1.4rem;
+}
+
+.tutorial-screenshot {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid #d2dee6;
+    border-radius: .75rem;
+    background: #f7fafc;
+}
+
+.tutorial-screenshot > a {
+    display: block;
+    padding: .45rem;
+}
+
+.tutorial-screenshot img {
+    display: block;
+    width: 100%;
+    max-width: max-content;
+    height: auto;
+    margin-inline: auto;
+}
+
+.tutorial-screenshot a:focus-visible {
+    outline: 3px solid #6b21a8;
+    outline-offset: -3px;
+}
+
+.tutorial-screenshot figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: .4rem 1rem;
+    padding: .7rem .85rem;
+    border-top: 1px solid #d2dee6;
+    color: #18384c;
+    font-size: .9rem;
+}
+
+.tutorial-screenshot figcaption a {
+    text-decoration: underline;
+    text-underline-offset: .15em;
+}
+
+@media (max-width: 750px) {
+    .tutorial-screenshots { grid-template-columns: minmax(0, 1fr); }
+}
+
+.tutorial-page-title .button.secondary {
+    align-self: start;
+    flex-shrink: 0;
+    background: #fff;
+    color: #18384c;
+    border: 1px solid #bfcfdc;
+}
+
+.tutorial-page-title .button.secondary:hover {
+    background: #e8f1f6;
+    color: #18384c;
+}
+
+.tutorial-page-title .button.secondary:focus-visible {
+    outline: 3px solid #6b21a8;
+    outline-offset: 2px;
+}
+
+@media (min-width: 751px) {
+    .tutorial-screenshots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tutorial-screenshot:only-child { grid-column: 1 / -1; }
+    .tutorial-screenshot img {
+        max-height: 460px;
+        object-fit: contain;
+    }
+}
+
+@media (max-width: 750px) {
+    .tutorial-page-title {
+        align-items: start;
+        flex-direction: column;
+        gap: .75rem;
+    }
+}
