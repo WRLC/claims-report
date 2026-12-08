@@ -188,7 +188,7 @@ function render_case_search_timeline(array $case,array $states,array $links,stri
     if(!isset($opened[$selected]))$selected=$default;
     if($editing)$selected=$editing;
     if($foundSearchStep&&$selected>$foundSearchStep)$selected=$foundSearchStep;
-    $html='<section class="case-search-area" id="search-steps" aria-labelledby="case-search-title"><div class="case-search-head"><h2 id="case-search-title">Search steps</h2><span class="muted">'.h($stage==='closed'?'Case closed':($current?'Step '.$current.' of 4':'Final resolution')).'</span></div><div class="case-search-layout"><nav class="case-search-rail" aria-label="Search timeline"><ol>';
+    $html='<section class="case-search-area card" id="search-steps" aria-labelledby="case-search-title"><div class="case-search-head"><h2 id="case-search-title">Search steps</h2><span class="muted">'.h($stage==='closed'?'Case closed':($current?'Step '.$current.' of 4':'Final resolution')).'</span></div><div class="case-search-layout"><nav class="case-search-rail" aria-label="Search timeline"><ol>';
     for($n=1;$n<=$visibleSearchCount;$n++){
         $status=case_search_step_status($case,$n);
         $state=$states[$n];
@@ -275,7 +275,5 @@ function render_case_search_timeline(array $case,array $states,array $links,stri
         $next=claims_queue_next_due_id($id,$returnPath);
         if($next)$html.='<p><a href="'.h(claims_case_path($next,$returnPath)).'">Next due case →</a></p>';
     }
-    $finished=0;
-    for($n=1;$n<=4;$n++)if(in_array(case_search_step_status($case,$n),['not_found','complete'],true))$finished++;
-    return $html.'<div class="case-search-glance"><p class="eyebrow">At a glance</p><p>'.$finished.' of 4 searches completed · '.h($stage==='closed'?'Case closed':($current?'Search '.$current.' is current':'Final resolution')).'</p></div></div></div></section>';
+    return $html.'</div></div></section>';
 }

@@ -1,10 +1,11 @@
-.case-search-area { margin: 0 0 1.25rem; --rail-ink:#1b3145; --rail-muted:#536579; --rail-edge:#d3dee9; --rail-teal:#09655b; --rail-tint:#e8f6f1; }
+.case-search-area { margin: 0 0 1.25rem; padding: clamp(1rem, 2.4vw, 1.75rem); border:1px solid #d6e2e9; border-radius:1rem; background:#fff; box-shadow:0 3px 12px rgb(23 63 88 / 6%); --rail-ink:#1b3145; --rail-muted:#536579; --rail-edge:#d3dee9; --rail-teal:#09655b; --rail-tint:#e8f6f1; }
 .case-search-head,.case-search-card-head,.case-search-highlight { display:flex; align-items:flex-start; justify-content:space-between; gap:.8rem; }
-.case-search-head { align-items:baseline; margin:.3rem 0 .65rem; }
+.case-search-head { align-items:baseline; margin:0 0 1rem; padding:0 .2rem .85rem; border-bottom:1px solid #e3ebef; }
 .case-search-head h2,.case-search-card-head h3,.case-search-highlight h2,.case-step-status h4 { margin:0; }
-.case-search-layout { display:grid; grid-template-columns:minmax(11.25rem, 1fr) minmax(0, 3fr); gap:1rem; align-items:start; }
+.case-search-layout { display:grid; grid-template-columns:minmax(11.25rem, 1fr) minmax(0, 3fr); gap:2rem; align-items:stretch; }
 .case-search-main { min-width:0; }
 .case-search-card { margin:0 0 .8rem; scroll-margin-top:1rem; line-height:1.5; }
+.case-search-main > .case-search-card { padding:.2rem .15rem .55rem; border:0; border-radius:0; background:transparent; box-shadow:none; }
 .case-search-card-head { margin-bottom:.9rem; }
 .case-search-card-actions { display:flex; align-items:flex-start; justify-content:flex-end; gap:.65rem; flex-wrap:wrap; }
 .case-request-library-form { margin:0; }
@@ -14,9 +15,10 @@
 .case-withdraw-partner-form p { margin:0; line-height:1.5; }
 .case-withdraw-partner-form button.danger { justify-self:start; }
 .case-search-card.is-current { border-color:#83b8aa; }
-.case-search-card.is-editing { border-color:#658ae0; box-shadow:inset 0 0 0 1px #658ae0; background:#f5f8ff; }
+.case-search-main > .case-search-card.is-editing { padding:1rem; border:1px solid #b5c9f4; border-radius:.8rem; box-shadow:inset 0 0 0 1px #d8e3fa; background:#f5f8ff; }
 .case-search-card > .claim-next-action { position:relative; border-inline-start:0; }
-.case-search-card > .claim-next-action::before { content:""; position:absolute; inset-block:0; inset-inline-start:-1.5rem; width:4px; border-radius:3px; background:#1d5c91; }
+.case-search-card > .claim-next-action { padding-inline-start:15px; }
+.case-search-card > .claim-next-action::before { content:""; position:absolute; inset-block:0; inset-inline-start:-1rem; width:4px; border-radius:3px; background:#1d5c91; }
 .case-search-rail ol { list-style:none; margin:0; padding:0; display:grid; gap:.55rem; position:relative; }
 .case-search-rail ol::before { content:""; position:absolute; top:1.4rem; bottom:1.4rem; left:1.5rem; width:2px; background:var(--rail-edge); }
 .case-rail-step { position:relative; border:1px solid var(--rail-edge); border-radius:.65rem; background:#f1f4f8; }
@@ -57,7 +59,7 @@
 .case-alma-disclosure { margin:-.15rem 0 .9rem; }
 .case-alma-disclosure summary,.case-step-disclosure summary { cursor:pointer; font-weight:650; padding:.4rem 0; }
 .case-step-handoff { border-top:1px solid #d3dee9; margin-top:1.15rem; padding-top:1rem; }
-.case-step-status,.case-search-glance { border:1px solid #d3dee9; padding:1rem 1.1rem; border-radius:.55rem; background:#f2f6f9; }
+.case-step-status { border:1px solid #d3dee9; padding:1rem 1.1rem; border-radius:.55rem; background:#f2f6f9; }
 .case-step-status.status-awaiting { border-color:#e5bd6b; background:#fff6e3; }
 .case-step-status.status-under-review { border-color:#c9b7e2; background:#f3effa; }
 .case-step-status.status-not-sent { border-color:#e5bd6b; background:#fff6e3; }
@@ -68,7 +70,7 @@
 .case-step-status.status-found { border-color:#9dc8dc; background:#edf7fb; }
 .case-step-status h4 { margin:.3rem 0 .45rem; line-height:1.35; }
 .case-step-status .case-step-partner-library { margin:.45rem 0 .15rem; color:#405e6b; font-size:.94em; }
-.case-step-status p:last-child,.case-search-glance p:last-child { margin:.45rem 0 0; line-height:1.5; }
+.case-step-status p:last-child { margin:.45rem 0 0; line-height:1.5; }
 .case-step-latest { padding:1.15rem 0 .65rem; }
 .case-step-latest p { margin:.4rem 0; line-height:1.45; }
 .case-step-handoff > p.muted { margin:.85rem 0; line-height:1.5; }
@@ -81,7 +83,6 @@
 .case-step-correspondence { padding-inline-start:1.3rem; }
 .case-step-correspondence li + li { margin-top:.5rem; }
 .case-search-inline-action { border-top:1px solid #d3dee9; margin-top:.85rem; padding-top:.8rem; }
-.case-search-glance { background:#f0f4f8; border-color:#d3dee9; }
 @media(max-width:680px) {
  .case-search-highlight { grid-template-columns:minmax(0,1fr); gap:.75rem; }
  .case-search-highlight > a { grid-column:1; grid-row:auto; justify-self:start; }
@@ -105,6 +106,25 @@
 .case-step-handoff#partner-handoff .partner-settings-form small { line-height:1.45; }
 .case-step-handoff#partner-handoff .partner-settings-form + .actions { margin-top:1rem; }
 .case-step-handoff#partner-handoff .partner-settings-form + .actions + p { margin-top:.85rem; }
+
+/* Keep the timeline, selected search, and completion summary within one workflow surface. */
+.case-search-rail { padding:.35rem; border:0; border-radius:0; background:#fff; }
+.case-search-rail ol { gap:.35rem; }
+.case-rail-step { border-color:transparent; background:transparent; }
+.case-rail-step.is-current,.case-rail-step.is-editing,.case-rail-step.is-found-resolved { border-color:#83b8aa; }
+.case-rail-step.is-locked { background:transparent; }
+.case-page-status-strip { display:flex; align-items:center; justify-content:space-between; width:100%; flex-wrap:wrap; gap:10px 18px; margin:-8px 0 22px; }
+.case-page-status-strip .patron-item-status-row { margin:0; }
+.case-page-glance { display:inline-flex; align-items:center; gap:.45rem; margin:0 0 0 auto; padding:.65rem 1rem; border:1px solid #c6dce5; border-radius:999px; background:#edf6f9; color:#31586a; font-size:1rem; font-weight:600; line-height:1.35; white-space:nowrap; }
+.case-page-glance strong { color:#1b465a; font-weight:800; }
+@media(max-width:680px) {
+ .case-search-area { padding:.9rem; border-radius:.8rem; }
+ .case-search-layout { grid-template-columns:minmax(0,1fr); gap:.8rem; }
+ .case-search-card > .claim-next-action { padding-inline-start:0; }
+ .case-page-status-strip { align-items:flex-start; }
+ .case-page-glance { white-space:normal; flex-wrap:wrap; }
+ .case-search-rail { padding:0; }
+}
 
 /* Distinguish a new partner search from recording the local result. */
 :is(.claim-request-search, .case-step-status, .case-request-library-form) button[value="partner_handoff_send"] {

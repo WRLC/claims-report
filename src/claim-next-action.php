@@ -34,8 +34,13 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved, 
     $isResolution=$stage==='resolution';
     $title=$stage==='closed'?'Case closed':($search?'Record Search '.$search:($isResolution?'Record final resolution':'Review next step'));
     $closedTone=$stage==='closed'?match((string)($case['resolution']??'')){'complete'=>'case-closed-found','not_found'=>'case-closed-not-found',default=>''}:'';
-    $html='<section class="'.($embedded?'case-search-inline-action ':'card ').'claim-next-action'.($stage==='closed'?' case-closed'.($closedTone!==''?' '.$closedTone:''):'').'" aria-labelledby="claim-next-title"><div class="claim-next-heading"><div><p class="eyebrow">'.($saved?'Search saved':'Next action').'</p><'.($embedded?'h4':'h2').' id="claim-next-title">'.h($title).'</'.($embedded?'h4':'h2').'><p class="muted">'.h($owner).'</p></div>';
-    if($stage!=='closed')$html.='<span class="badge">'.h($label).'</span>';
+    $html='<section class="'.($embedded?'case-search-inline-action ':'card ').'claim-next-action'.($stage==='closed'?' case-closed'.($closedTone!==''?' '.$closedTone:''):'').'" aria-labelledby="claim-next-title"><div class="claim-next-heading"><div><p class="eyebrow">'.($saved?'Search saved':'Next action').'</p></div>';
+    if($embedded&&$search){
+        $html.='<aside class="claim-next-info-card"><div><strong id="claim-next-title">'.h($title).'</strong><span>'.h($owner).'</span>'.($date?'<span>Due '.h(date('M j, Y',strtotime($date))).'</span>':'').'</div></aside>';
+    }else{
+        $html.='<div><'.($embedded?'h4':'h2').' id="claim-next-title">'.h($title).'</'.($embedded?'h4':'h2').'><p class="muted">'.h($owner).'</p></div>';
+        if($stage!=='closed')$html.='<span class="badge">'.h($label).'</span>';
+    }
     $html.='</div>';
     if($stage==='closed'){
         $resolution=match((string)($case['resolution']??'')){'complete'=>'Item found','not_found'=>'Item not found',default=>'Case closed'};
@@ -44,7 +49,7 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved, 
         $html.='<div class="closed-case-meta"><p><strong>Final resolution:</strong> '.h($resolution).'</p><p><strong>Closed:</strong> '.h($closedTime).'</p>'
             .($resolutionNote!==''?'<div class="closed-resolution-note"><strong>Resolution notes</strong><p class="case-step-note">'.h($resolutionNote).'</p></div>':'').'</div>';
     }
-    if($date&&$stage!=='closed')$html.='<p class="muted">Due '.h(date('M j, Y',strtotime($date))).'</p>';
+    if($date&&$stage!=='closed'&&!($embedded&&$search))$html.='<p class="muted">Due '.h(date('M j, Y',strtotime($date))).'</p>';
     if(partner_handoff_can_manage($case)&&($search||$isResolution)){
         $html.='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'" class="claim-quick-search"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="save_search"><input type="hidden" name="search_number" value="'.($search?:4).'"><input type="hidden" name="quick_search" value="1"><label>Search outcome<select name="search_status" required><option value="">Select an outcome</option>'.(($handoff['key']??'')!=='complete'?'<option value="not_found">'.($isResolution||$search===4?'Not found — close case':'Not found — continue searching').'</option>':'').'<option value="complete">Item found</option>'.'</select></label>';
         if(!$isResolution){
