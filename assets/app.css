@@ -393,10 +393,22 @@ button:hover {
   margin-bottom: 20px;
   background: #e4f4eb;
   color: #176540;
+  opacity: 1;
+  transition: opacity 240ms ease, transform 240ms ease, margin 240ms ease, padding 240ms ease;
+}
+.flash.is-dismissing {
+  opacity: 0;
+  transform: translateY(-6px);
+  margin-block: 0;
+  padding-block: 0;
+  pointer-events: none;
 }
 .flash.error {
   background: #fff0ed;
   color: #a33f29;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flash { transition: none; }
 }
 .form-grid {
   display: grid;
