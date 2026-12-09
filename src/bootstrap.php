@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/action-receipts.php';
-require_once __DIR__.'/resource-sharing-directory.php';
+require_once __DIR__.'/university-catalog.php';
 $claimsEnvFile='/etc/claims-report/claims-report.env';
 if(is_readable($claimsEnvFile)){
  foreach(file($claimsEnvFile,FILE_IGNORE_NEW_LINES)?:[] as $line){

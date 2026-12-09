@@ -40,6 +40,14 @@ When a checked-out item is selected for a new case, the app checks its Alma item
 
 Partner Library matching uses the returned item-owning member first for CLS, then exact institution names. If an Alma Resource Sharing partner does not use the institution's configured name, provide its verified mapping in `ALMA_PARTNER_INSTITUTION_MAP` as JSON from Alma partner code to this application's institution slug, for example `{"partner-code":"gw"}`. If a partner profile does not identify its workflow, `ALMA_PARTNER_CASE_TYPES` can map the verified Alma partner code to `CLS`, `P2P`, or `ILL`, for example `{"partner-code":"P2P"}`. Keep these mappings in the protected server environment. Partner Email is loaded first from the matched institution's `partner_email` value in the database, then from an email contact on the matched Alma Resource Sharing partner. Configure institution contacts with `bin/add-institution.php` or update the institution record. There are no guessed email addresses. Staff can change the case type, partner library, and email before submission.
 
+### University names
+
+Admins can open **Admin → Universities** to add, rename, remove or restore choices shared by the Resource Sharing Contact List and Partner Library dropdowns. Existing entries, including the law and health-sciences schools, appear automatically. Renaming changes the displayed label without changing the contact or case identity. Removing hides the name for new selections; existing contacts and cases keep their records. Restoring returns the name to the dropdowns.
+
+Active staff institutions cannot be removed through this page. Renaming them also updates their labels in account, case, queue and dashboard institution selectors, but their ID, permissions and Alma configuration do not change. Adding a directory name does not give anyone staff access.
+
+On an existing installation, run `php bin/migrate-university-catalog.php` after deploying the code. The migration creates only the catalog table and is safe to rerun. Fresh installations include the table in `schema.sql`.
+
 ### Staff worklist and delivery checks
 
 The queue starts with actionable cases and includes My cases, Due now, Waiting on partner, and Unassigned. Search by case number, barcode, or item title. Case links preserve the queue view, and the case offers the current search action, optional search-location notes, and a Next due case shortcut after saving. The existing Alma check still applies before closing a case as found. An exact barcode match blocks a duplicate active case within the same institution; a prior case for the same patron and barcode can be reviewed or explicitly treated as a separate new claim.
