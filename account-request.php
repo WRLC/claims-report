@@ -59,7 +59,7 @@ if($success)echo '<div class="flash">If an active account already uses this emai
 if($error!=='')echo '<div class="flash error">'.h($error).'</div>';
 if(!$success){
  echo '<form method="post"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><label>Name<input type="text" name="name" value="'.h($name).'" maxlength="160" autocomplete="name" required></label><label>Email address<input type="email" name="email" value="'.h($email).'" maxlength="254" autocomplete="email" required></label><label>Institution<select name="institution_id" required><option value="">Select your institution</option>';
- foreach($institutions as $institution)echo '<option value="'.(int)$institution['id'].'" '.($institutionId===(int)$institution['id']?'selected':'').'>'.h(institution_label((string)$institution['name'])).'</option>';
+ foreach($institutions as $institution)echo '<option value="'.(int)$institution['id'].'" '.($institutionId===(int)$institution['id']?'selected':'').'>'.h(university_display_label((string)$institution['name'])).'</option>';
  echo '</select></label><div aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden"><label>Leave this field empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div><button>Send account request</button></form>';
 }
 echo '<p class="login-about"><a href="login.php">Return to sign in</a></p></section>';

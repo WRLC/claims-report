@@ -62,7 +62,7 @@ render_start('Claims Tracker queue','claims-queue-page');
                 <select name="institution_id">
                     <option value="0">All institutions</option>
                     <?php foreach($institutions as $institution): ?>
-                        <option value="<?=(int)$institution['id']?>" <?=$institutionId===(int)$institution['id']?'selected':''?>><?=h(institution_label($institution['name']))?></option>
+                        <option value="<?=(int)$institution['id']?>" <?=$institutionId===(int)$institution['id']?'selected':''?>><?=h(university_display_label((string)$institution['name']))?></option>
                     <?php endforeach; ?>
                 </select>
             </label>

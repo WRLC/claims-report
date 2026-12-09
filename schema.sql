@@ -166,3 +166,8 @@ CREATE TABLE IF NOT EXISTS claim_partner_handoffs (
   KEY ix_claim_partner_handoff_case (case_id,id),
   CONSTRAINT fk_claim_partner_handoff_case FOREIGN KEY (case_id) REFERENCES claims_cases(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS university_catalog (
+  university_key VARCHAR(200) NOT NULL PRIMARY KEY,
+  display_name VARCHAR(200) NOT NULL UNIQUE,
+  active TINYINT(1) NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
