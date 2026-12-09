@@ -154,18 +154,36 @@ function case_institution_field(int $selectedId): string {
 }
 function partner_institution_field(string $selected='',bool $disabled=false,bool $required=false): string {
     $institutions=db()->query('SELECT name,partner_email FROM institutions WHERE active=1 ORDER BY name')->fetchAll();
-    $contacts=db()->query('SELECT university,cls_email,p2p_email,ill_email FROM resource_sharing_contacts ORDER BY id')->fetchAll();$contactMap=[];
-    foreach($contacts as $contact){$key=mb_strtolower(trim((string)$contact['university']));if($key==='')continue;if(!isset($contactMap[$key]))$contactMap[$key]=['cls'=>'','p2p'=>'','ill'=>''];foreach(['cls','p2p','ill'] as $type)foreach(email_addresses((string)($contact[$type.'_email']??'')) as $address){$existing=email_addresses($contactMap[$key][$type]);if(!in_array(strtolower($address),array_map('strtolower',$existing),true))$contactMap[$key][$type]=implode(', ',array_merge($existing,[$address]));}}
-    $contactMap['trinity washington university']??=['cls'=>'','p2p'=>'','ill'=>''];
-    $html='<label>Partner library<select name="partner_name"'.($disabled?' disabled':'').($required?' required':'').'><option value="">Select an institution or service</option>';$matched=false;
-    foreach(['SUNY','P2P','ILL'] as $service){$isSelected=$selected!==''&&strcasecmp(trim($selected),$service)===0;$matched=$matched||$isSelected;$html.='<option value="'.h($service).'"'.($isSelected?' selected':'').'>'.h($service).'</option>';}
-    $known=[];foreach($institutions as $institution){$name=(string)$institution['name'];$key=mb_strtolower(trim($name));$known[$key]=true;$email=trim((string)($institution['partner_email']??''));if(!filter_var($email,FILTER_VALIDATE_EMAIL))$email='';$contact=$contactMap[$key]??[];$isSelected=$selected!==''&&strcasecmp(trim($selected),trim($name))===0;$matched=$matched||$isSelected;$html.='<option value="'.h($name).'" data-partner-email="'.h($email).'" data-cls-email="'.h($contact['cls']??'').'" data-p2p-email="'.h($contact['p2p']??'').'" data-ill-email="'.h($contact['ill']??'').'"'.($isSelected?' selected':'').'>'.h(institution_label($name)).'</option>';}
-    foreach($contactMap as $key=>$emails){if(isset($known[$key]))continue;$name='';foreach($contacts as $contact)if(mb_strtolower(trim((string)$contact['university']))===$key){$name=trim((string)$contact['university']);break;}if($name===''&&$key==='trinity washington university')$name='Trinity Washington University';if($name==='')continue;$isSelected=$selected!==''&&strcasecmp(trim($selected),$name)===0;$matched=$matched||$isSelected;$html.='<option value="'.h($name).'" data-cls-email="'.h($emails['cls']).'" data-p2p-email="'.h($emails['p2p']).'" data-ill-email="'.h($emails['ill']).'"'.($isSelected?' selected':'').'>'.h($name).'</option>';}
-    if($selected!==''&&!$matched&&strcasecmp(trim($selected),'CLS')!==0)$html.='<option value="'.h($selected).'" selected>'.h($selected).' (existing value)</option>';
+    $contacts=db()->query('SELECT university,cls_email,p2p_email,ill_email FROM resource_sharing_contacts ORDER BY id')->fetchAll();
+    $institutionEmails=[];$contactValues=[];
+    foreach($institutions as $institution){
+        $key=resource_sharing_university_key((string)$institution['name']);
+        $email=trim((string)($institution['partner_email']??''));
+        if(filter_var($email,FILTER_VALIDATE_EMAIL))$institutionEmails[$key]=$email;
+    }
+    foreach($contacts as $contact){
+        $key=resource_sharing_university_key((string)$contact['university']);
+        if($key==='')continue;
+        foreach(['cls','p2p','ill'] as $type)$contactValues[$key][$type][]=$contact[$type.'_email']??'';
+    }
+    $names=resource_sharing_university_options(array_column($institutions,'name'),array_column($contacts,'university'));
+    $html='<label>Partner library<select name="partner_name"'.($disabled?' disabled':'').($required?' required':'').'><option value="">Select an institution or service</option>';
+    $selectedKey=resource_sharing_university_key($selected);$shown=[];
+    foreach(array_merge(['SUNY','P2P','ILL'],$names) as $name){
+        $key=resource_sharing_university_key($name);
+        if(isset($shown[$key]))continue;
+        $shown[$key]=true;
+        $fallback=resource_sharing_directory_name($name)===null?($institutionEmails[$key]??''):'';
+        $html.='<option value="'.h($name).'" data-partner-email="'.h($fallback).'"';
+        foreach(['cls','p2p','ill'] as $type)$html.=' data-'.$type.'-email="'.h(resource_sharing_contact_address_list($contactValues[$key][$type]??[])).'"';
+        $html.=($selectedKey===$key?' selected':'').'>'.h(institution_label($name)).'</option>';
+    }
+    if($selectedKey!==''&&!isset($shown[$selectedKey])&&$selectedKey!=='cls')$html.='<option value="'.h($selected).'" selected>'.h($selected).' (existing value)</option>';
     return $html.'</select></label>';
 }
 function valid_cls_partner_library(string $name): bool {
     if(trim($name)==='')return false;
+    if(resource_sharing_directory_name($name)!==null)return true;
     $q=db()->prepare('SELECT 1 FROM institutions WHERE active=1 AND LOWER(TRIM(name))=LOWER(TRIM(?)) LIMIT 1');$q->execute([$name]);if($q->fetchColumn())return true;$q=db()->prepare('SELECT 1 FROM resource_sharing_contacts WHERE LOWER(TRIM(university))=LOWER(TRIM(?)) LIMIT 1');$q->execute([$name]);return (bool)$q->fetchColumn();
 }
 function partner_staff_contact(?array $staff): string {
@@ -320,7 +338,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 mb_substr(trim(is_string($_POST[$key]??null)?$_POST[$key]:$fallback),0,$max);
             $name=$postedText('partner_name',(string)($case['partner_name']??''),190);
             $defaultEmail=(string)($case['partner_email']??'');
-            if($defaultEmail===''&&$case['loan_type']!=='local')$defaultEmail=resource_sharing_contact_email($name,(string)$case['loan_type']);
+            if($defaultEmail==='')$defaultEmail=resource_sharing_contact_email($name,(string)$case['loan_type']);
             $email=$postedText('partner_email',$defaultEmail,255);
             $note=$postedText('partner_request_note','',1001);
             $draft=array_replace($case,['partner_name'=>$name,'partner_email'=>$email,'partner_notify_email'=>1]);
@@ -695,8 +713,8 @@ $restoreIntake=$restoreIntake??false;
 $caseTypeOptions='';if($case){foreach(['local'=>'Local','CLS'=>'CLS','P2P'=>'P2P','ILL'=>'ILL'] as $value=>$label)$caseTypeOptions.='<option value="'.h($value).'"'.($case['loan_type']===$value?' selected':'').'>'.h($label).'</option>';}
 $createLoanValue=(string)($_POST['loan_type']??'local');if(!$restoreIntake&&$selectedItem&&(!$loanClassification||$loanClassification['status']!=='confirmed'))$createLoanValue='';
 $createTypeField='<label>Case type<select name="loan_type" class="case-type-select case-type-'.case_type_key($createLoanValue).'" data-case-type-select>';if($createLoanValue==='')$createTypeField.='<option value="" selected>Select a case type</option>';foreach(['local'=>'Local','CLS'=>'CLS','P2P'=>'P2P','ILL'=>'ILL'] as $value=>$label)$createTypeField.='<option value="'.h($value).'"'.($createLoanValue===$value?' selected':'').'>'.h($label).'</option>';$createTypeField.='</select></label>';
-$createPartnerEmail=trim((string)($_POST['partner_email']??''));if(!array_key_exists('partner_email',$_POST))$createPartnerEmail=resource_sharing_contact_email((string)($_POST['partner_name']??''),$createLoanValue);$partnerNotifyDefault=$restoreIntake?isset($_POST['partner_notify_email']):($createLoanValue!==''&&$createLoanValue!=='local'&&$createPartnerEmail!=='');$createPartnerEmailAuto=($_POST['action']??'')==='select_item'?$createPartnerEmail:'';
-$createPartnerFields=partner_institution_field((string)($_POST['partner_name']??''),false,$createLoanValue==='CLS').'<label>Search team email<input id="partner-email-field" type="text" inputmode="email" name="partner_email" value="'.h($createPartnerEmail).'" data-auto-partner-email="'.h($createPartnerEmailAuto).'"><small class="muted">For Local cases, use your library’s search team. Otherwise, use the lending library. Separate multiple work addresses with commas.</small></label><label class="checkbox-label"><input type="checkbox" name="partner_notify_email" value="1"'.($partnerNotifyDefault?' checked':'').'> Enable search team email notifications. To send a search request, use the case management page.</label>';
+$createPartnerEmail=trim((string)($_POST['partner_email']??''));if(!array_key_exists('partner_email',$_POST))$createPartnerEmail=resource_sharing_contact_email((string)($_POST['partner_name']??''),$createLoanValue);$partnerNotifyDefault=$restoreIntake?isset($_POST['partner_notify_email']):($createLoanValue!==''&&$createLoanValue!=='local'&&$createPartnerEmail!=='');
+$createPartnerFields=partner_institution_field((string)($_POST['partner_name']??''),false,$createLoanValue==='CLS').'<label>Search team email<input id="partner-email-field" type="text" inputmode="email" name="partner_email" value="'.h($createPartnerEmail).'"><small class="muted">For Local cases, use your library’s search team. Otherwise, use the lending library. Separate multiple work addresses with commas.</small></label><label class="checkbox-label"><input type="checkbox" name="partner_notify_email" value="1"'.($partnerNotifyDefault?' checked':'').'> Enable search team email notifications. To send a search request, use the case management page.</label>';
 if($selectedItem&&$loanClassification){$hint='';if($loanClassification['status']==='confirmed')$hint='Alma classified this loan as '.strtoupper((string)$loanClassification['category']).'. '.$loanClassification['reason'];else $hint='Alma could not confirm the case type. Choose it manually. '.$loanClassification['reason'];if($loanClassification['category']!=='local'&&!empty($loanClassification['lending_identifier'])&&!$loanClassification['partner_matched'])$hint.=' Alma lending identifier: '.$loanClassification['lending_identifier'].'.';$createPartnerFields.='<p class="muted loan-classification-hint">'.h($hint).'</p><input type="hidden" name="loan_classification_category" value="'.h($loanClassification['category']??'').'"><input type="hidden" name="loan_classification_status" value="'.h($loanClassification['status']).'"><input type="hidden" name="loan_classification_reason" value="'.h($loanClassification['reason']).'"><input type="hidden" name="alma_lending_identifier" value="'.h($loanClassification['lending_identifier']).'">';}
 $customPatronNoteForm='';
 if($case&&can_edit())$customPatronNoteForm='<form method="post" class="custom-patron-note-form"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="add_patron_note"><label>Add a custom note to Alma<textarea name="custom_patron_note" rows="4" maxlength="1100" required></textarea></label><p class="muted">The note will include the case number and item details. It is saved as an internal update; no email is sent.</p><button>Add note to Alma</button></form>';
@@ -836,30 +854,7 @@ if($case&&can_view_patron_account($case)){
 })();
 </script>';
 }
-echo '<script>
-(()=>{
- const categories=[...document.querySelectorAll("select[name=loan_type]")];
- const typeClass=value=>({local:"local",cls:"cls",p2p:"p2p",ill:"ill"})[String(value||"").toLowerCase()]||"unconfirmed";
- const colorCaseType=select=>{select.classList.remove("case-type-local","case-type-cls","case-type-p2p","case-type-ill","case-type-unconfirmed");select.classList.add("case-type-select",`case-type-${typeClass(select.value)}`);};
- categories.forEach(colorCaseType);
- const partners=[...document.querySelectorAll("select[name=partner_name]")];
- const setPartnerRequirement=()=>{const required=categories.some(category=>category.value==="CLS");partners.forEach(partner=>partner.required=required);};
- const contactEmail=(partner)=>{const option=partner.selectedOptions[0];if(!option)return "";const type=String(partner.closest("form")?.querySelector("select[name=loan_type]")?.value||"").toLowerCase();if(type==="local")return "";return option.dataset[`${type}Email`]||option.dataset.partnerEmail||"";};
- partners.forEach(partner=>{
-  const form=partner.closest("form"),email=form?.querySelector("input[name=partner_email]");
-  const initialContact=contactEmail(partner);let automaticPartnerEmail=email?.dataset.autoPartnerEmail||initialContact;if(email&&email.value.trim()==="")email.value=initialContact;if(email&&email.value===initialContact)automaticPartnerEmail=email.value;
-  const refreshEmail=()=>{const next=contactEmail(partner);if(email&&(email.value.trim()===""||email.value===automaticPartnerEmail))email.value=next;automaticPartnerEmail=next;};
-  partner.addEventListener("change",refreshEmail);
-  form?.querySelector("select[name=loan_type]")?.addEventListener("change",refreshEmail);
- });
- categories.forEach(category=>category.addEventListener("change",()=>{
-  categories.forEach(other=>{if(other!==category)other.value=category.value;colorCaseType(other);});
-  if(category.value==="local")partners.forEach(partner=>{if(!partner.value)return;partner.value="";const form=partner.closest("form"),email=form?.querySelector("input[name=partner_email]"),notify=form?.querySelector("input[name=partner_notify_email]");if(email)email.value="";if(notify)notify.checked=false;});
-  setPartnerRequirement();
- }));
- setPartnerRequirement();
-})();
-</script>';
+echo '<script src="assets/partner-contacts.js?v=resource-directory-20261209" defer></script>';
 if($case&&can_edit())echo '<script src="assets/alma-search-hint.js?v=alma-local-date-20261208" data-status-url="case-live-item-status.php?id='.$id.'" defer></script>';
 if($case&&can_edit())echo '<script>
 (()=>{

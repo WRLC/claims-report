@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/action-receipts.php';
+require_once __DIR__.'/resource-sharing-directory.php';
 $claimsEnvFile='/etc/claims-report/claims-report.env';
 if(is_readable($claimsEnvFile)){
  foreach(file($claimsEnvFile,FILE_IGNORE_NEW_LINES)?:[] as $line){
@@ -64,11 +65,10 @@ function valid_email_list(string $value,bool $allowEmpty=true): bool {
  return true;
 }
 function resource_sharing_contact_email(string $partnerLibrary,string $caseType): string {
- $column=match(strtoupper(trim($caseType))){'CLS'=>'cls_email','P2P'=>'p2p_email','ILL'=>'ill_email',default=>''};
+ $column=resource_sharing_email_key($caseType);
  if($column===''||trim($partnerLibrary)==='')return '';
  $q=db()->prepare('SELECT '.$column.' FROM resource_sharing_contacts WHERE LOWER(TRIM(university))=LOWER(TRIM(?)) AND '.$column.' IS NOT NULL AND TRIM('.$column.')<>\'\' ORDER BY id');$q->execute([$partnerLibrary]);
- $emails=[];foreach($q->fetchAll(PDO::FETCH_COLUMN) as $value)foreach(email_addresses((string)$value) as $email)if(filter_var($email,FILTER_VALIDATE_EMAIL))$emails[strtolower($email)]=$email;
- return implode(', ',array_values($emails));
+ return resource_sharing_contact_address_list($q->fetchAll(PDO::FETCH_COLUMN));
 }
 function db(): PDO { static $p; if(!$p){$dsn=envv('DB_DSN');if(!$dsn)throw new RuntimeException('DB_DSN is not configured.');$p=new PDO($dsn,envv('DB_USER'),envv('DB_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);$p->exec("SET time_zone = '+00:00'");}return $p; }
 function csrf_token(): string { return $_SESSION['csrf']??=bin2hex(random_bytes(32)); }
@@ -266,6 +266,7 @@ function alma_item_partner_university(array $item,array $loan=[]): string {
  $records=[$item['item_data']??null,$item,$loan['item_data']??null,$loan];
  $value='';foreach($records as $record){$candidate=alma_find_item_institution($record);if($candidate!==''){$value=$candidate;break;}}
  if($value==='')return '';
+ if(($directoryName=resource_sharing_directory_name($value))!==null)return $directoryName;
  $q=db()->prepare('SELECT name FROM institutions WHERE active=1 AND (LOWER(TRIM(name))=LOWER(TRIM(?)) OR LOWER(TRIM(slug))=LOWER(TRIM(?)) OR LOWER(TRIM(alma_code))=LOWER(TRIM(?))) LIMIT 1');$q->execute([$value,$value,$value]);$name=$q->fetchColumn();if($name){$contact=db()->prepare('SELECT university FROM resource_sharing_contacts WHERE LOWER(TRIM(university))=LOWER(TRIM(?)) ORDER BY id LIMIT 1');$contact->execute([(string)$name]);$contactName=$contact->fetchColumn();return $contactName?(string)$contactName:(string)$name;}
  $labels=['au'=>'American University','cua'=>'Catholic University of America','gallaudet'=>'Gallaudet University','gmu'=>'George Mason University','georgetown'=>'Georgetown University','gw'=>'George Washington University','howard'=>'Howard University','marymount'=>'Marymount University','trinitydc'=>'Trinity Washington University','udc'=>'University of the District of Columbia'];$aliases=['AU'=>'au','AU LAW'=>'au','CU'=>'cua','CU LAW'=>'cua','GA'=>'gallaudet','GM'=>'gmu','GT'=>'georgetown','GT LAW'=>'georgetown','GW'=>'gw','GW HIM'=>'gw','GW LAW'=>'gw','HU'=>'howard','HU LOUIS'=>'howard','HU LAW'=>'howard','MU'=>'marymount','TU'=>'trinitydc','UDC'=>'udc','UDC LAW'=>'udc'];$slug=$aliases[strtoupper($value)]??'';
  if($slug!==''){$q=db()->prepare('SELECT name FROM institutions WHERE active=1 AND LOWER(TRIM(slug))=LOWER(TRIM(?)) LIMIT 1');$q->execute([$slug]);$name=$q->fetchColumn();if($name)return (string)$name;}
@@ -328,7 +329,7 @@ function alma_classify_selected_loan(string $patronId,string $homeMember,array $
  if($classification['category']==='ILL')$partnerName=$itemInstitution!==''?$itemInstitution:'ILL';
  elseif($classification['category']==='P2P')$partnerName=$itemInstitution!==''?$itemInstitution:(str_contains(alma_item_policy_location_text($item,$loan),'suny')?'SUNY':'P2P');
  $resourceSharingEmail=resource_sharing_contact_email($partnerName,(string)($classification['category']??''));if($resourceSharingEmail!=='')$partnerEmail=$resourceSharingEmail;
- $itemInstitutionMatched=false;if($itemInstitution!==''){$q=db()->prepare('SELECT 1 FROM institutions WHERE active=1 AND LOWER(TRIM(name))=LOWER(TRIM(?)) UNION ALL SELECT 1 FROM resource_sharing_contacts WHERE LOWER(TRIM(university))=LOWER(TRIM(?)) LIMIT 1');$q->execute([$itemInstitution,$itemInstitution]);$itemInstitutionMatched=(bool)$q->fetchColumn();}
+ $itemInstitutionMatched=false;if($itemInstitution!==''){$q=db()->prepare('SELECT 1 FROM institutions WHERE active=1 AND LOWER(TRIM(name))=LOWER(TRIM(?)) UNION ALL SELECT 1 FROM resource_sharing_contacts WHERE LOWER(TRIM(university))=LOWER(TRIM(?)) LIMIT 1');$q->execute([$itemInstitution,$itemInstitution]);$itemInstitutionMatched=resource_sharing_directory_name($itemInstitution)!==null||(bool)$q->fetchColumn();}
  $lendingIdentifier=$itemMember!==''?$itemMember:$partnerCode;
  if($classification['category']!==null&&$classification['category']!=='local'&&!$matched&&!$itemInstitutionMatched)$classification['reason'].=' The lending institution could not be matched to an active Partner Library.';
  return ['category'=>$classification['category'],'status'=>$classification['status'],'reason'=>$classification['reason'],'is_resource_sharing'=>$classification['is_resource_sharing'],'lending_identifier'=>$lendingIdentifier,'partner_code'=>$partnerCode,'partner_name'=>$partnerName,'partner_email'=>$partnerEmail,'partner_matched'=>(bool)$matched||$itemInstitutionMatched];
