@@ -56,7 +56,11 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved, 
     }
     if($date&&$stage!=='closed'&&!($embedded&&$search))$html.='<p class="muted">Due '.h(app_format_datetime($date,'M j, Y')).'</p>';
     if(partner_handoff_can_manage($case)&&($search||$isResolution)){
-        $html.='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'" class="claim-quick-search"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="action" value="save_search"><input type="hidden" name="search_number" value="'.($search?:4).'"><input type="hidden" name="quick_search" value="1"><label>Search outcome<select name="search_status" required><option value="">Select an outcome</option>'.(($handoff['key']??'')!=='complete'?'<option value="not_found">'.($isResolution||$search===4?'Not found — close case':'Not found — continue searching').'</option>':'').'<option value="complete">Item found</option>'.'</select></label>';
+        $html.='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'" class="claim-quick-search"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="search_number" value="'.($search?:4).'"><input type="hidden" name="quick_search" value="1"><label>Search outcome<select name="search_status" required><option value="">Select an outcome</option>'.(($handoff['key']??'')!=='complete'?'<option value="not_found">'.($isResolution||$search===4?'Not found — close case':'Not found — continue searching').'</option>':'').'<option value="complete">Item found</option>'.'</select></label>';
+        if(!$isResolution&&$search){
+            $dueValue=trim((string)($case["search_{$search}_due_at"]??''));
+            $html.='<div class="claim-search-due"><label>Search '.$search.' due date<input type="date" name="search_due_date" value="'.h($dueValue!==''?substr($dueValue,0,10):'').'" required></label><button class="secondary" name="action" value="update_search_due_date" formnovalidate>Save due date</button></div>';
+        }
         if(!$isResolution){
             $html.='<fieldset class="claim-search-locations"><legend>Places checked <span class="muted">(optional)</span></legend>';
             $partnerSearchConducted=in_array(($handoff['key']??''),['not_found','complete'],true);
@@ -64,7 +68,7 @@ function render_claim_next_action(array $case, string $returnPath, bool $saved, 
             $html.='</fieldset>';
         }
         $note=$isResolution?(string)($case['resolution_note']??''):(string)($case["search_{$search}_result"]??'');
-        $html.='<label>'.($isResolution?'Resolution notes':'Search notes').' (optional)<textarea name="search_note" rows="2" maxlength="8000">'.h($note).'</textarea></label><div class="actions"><button>'.($isResolution?'Save resolution':'Save Search '.$search).'</button></div></form>';
+        $html.='<label>'.($isResolution?'Resolution notes':'Search notes').' (optional)<textarea name="search_note" rows="2" maxlength="8000">'.h($note).'</textarea></label><div class="actions"><button name="action" value="save_search">'.($isResolution?'Save resolution':'Save Search '.$search).'</button></div></form>';
     }
     $reopenForm='';
     if($stage==='closed'&&partner_handoff_can_manage($case))$reopenForm='<form method="post" action="'.h(claims_case_path((int)$case['id'],$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><button class="reopen-case-button" name="action" value="reopen">Reopen case</button></form>';

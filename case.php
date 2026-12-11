@@ -440,6 +440,28 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         flash($message,$ok?'success':'error');
         $returnPath=claims_queue_return_path($_GET['return']??'');
         redirect('case.php?id='.$id.($returnPath==='index.php'?'':'&return='.rawurlencode($returnPath)).'#case-receipts');
+    }elseif($action==='update_search_due_date'){
+        if(!$case||!partner_handoff_can_manage($case)){http_response_code(403);exit('Access denied.');}
+        $n=(int)($_POST['search_number']??0);$due=trim((string)($_POST['search_due_date']??''));
+        $parsed=$due!==''?DateTimeImmutable::createFromFormat('!Y-m-d',$due):false;
+        if($n<1||$n>4||case_search_current($case)!==$n||in_array(search_status($case,$n),['complete','not_found'],true)||!$parsed||$parsed->format('Y-m-d')!==$due){
+            flash('A due date can only be changed for the current unfinished search. Choose a valid date and try again.','error');
+            redirect(claims_case_path($id,$queueReturn).'#search-steps');
+        }
+        $column="search_{$n}_due_at";$existing=trim((string)($case[$column]??''));
+        if($existing!==''&&substr($existing,0,10)===$due){
+            flash('Search '.$n.' due date is unchanged.');
+        }else{
+            $q=db()->prepare("UPDATE claims_cases SET {$column}=?,next_action_at=? WHERE id=? AND institution_id=? AND stage=?");
+            $q->execute([$due,$due,$id,(int)$case['institution_id'],'search_'.$n]);
+            if($q->rowCount()===1){
+                event($id,'search_due_date_updated','Search '.$n.' due date updated.',['search_step'=>$n,'due_date'=>$due]);
+                flash('Search '.$n.' due date updated.');
+            }else{
+                flash('The case changed before the due date could be saved. Reload the case and try again.','error');
+            }
+        }
+        redirect(claims_case_path($id,$queueReturn,['search'=>$n]).case_search_anchor($n));
     }elseif($action==='edit_search_notes'){
         if(!$case||!partner_handoff_can_manage($case)){http_response_code(403);exit('Access denied.');}
         $n=(int)($_POST['search_number']??0);$note=trim((string)($_POST['search_note']??''));
@@ -447,11 +469,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             flash('Choose a recorded search and keep notes under 8,000 characters.','error');
             redirect(claims_case_path($id,$queueReturn).'#search-steps');
         }
-        $due=trim((string)($_POST['search_due_date']??''));
-        $date=$due!==''?DateTimeImmutable::createFromFormat('!Y-m-d',$due):false;
-        $setDue=$date&&$date->format('Y-m-d')===$due&&case_search_current($case)===$n;
-        $q=db()->prepare("UPDATE claims_cases SET search_{$n}_result=?".($setDue?",search_{$n}_due_at=?,next_action_at=?":"")." WHERE id=? AND institution_id=? AND search_{$n}_at IS NOT NULL AND search_{$n}_result <=> ? AND stage=?");
-        $q->execute(array_merge([$note],$setDue?[$due,$due]:[],[$id,(int)$case['institution_id'],$case["search_{$n}_result"]??null,$case['stage']]));
+        $q=db()->prepare("UPDATE claims_cases SET search_{$n}_result=? WHERE id=? AND institution_id=? AND search_{$n}_at IS NOT NULL AND search_{$n}_result <=> ? AND stage=?");
+        $q->execute([$note,$id,(int)$case['institution_id'],$case["search_{$n}_result"]??null,$case['stage']]);
         if($q->rowCount()===1)event($id,'search_note_edited','Search '.$n.' notes edited.',['search_step'=>$n]);
         flash($q->rowCount()===1?'Search '.$n.' notes saved.':'No notes changed. If another staff member edited this search, reload and try again.');
         redirect(claims_case_path($id,$queueReturn).'#search-steps');
@@ -463,6 +482,14 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $return=claims_case_path($id,$queueReturn).'#search-steps';
         if(!$expected||$expected!==$n||!in_array($status,['not_found','complete'],true)||mb_strlen($note)>8000){
             flash('Choose a valid outcome for the current search step.','error');redirect($return);
+        }
+        $dueDate='';
+        if(!$finalOnly){
+            $dueDate=trim((string)($_POST['search_due_date']??''));
+            $dueParsed=$dueDate!==''?DateTimeImmutable::createFromFormat('!Y-m-d',$dueDate):false;
+            if(!$dueParsed||$dueParsed->format('Y-m-d')!==$dueDate){
+                flash('Choose a valid due date for the current search step.','error');redirect($return);
+            }
         }
         if(!$finalOnly&&$note===''&&search_status($case,$n)==='partner_requested'){
             $note=(string)($case["search_{$n}_result"]??'');
@@ -519,8 +546,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $q=db()->prepare("UPDATE claims_cases SET stage='closed',resolution=?,resolution_note=?,closed_at=?,next_action_at=NULL WHERE id=? AND institution_id=?");
             $q->execute([$resolution,$note,$closed,$id,(int)$case['institution_id']]);
         }else{
-            $q=db()->prepare("UPDATE claims_cases SET search_{$n}_at=COALESCE(search_{$n}_at,UTC_TIMESTAMP()),search_{$n}_by=?,search_{$n}_result=?,search_{$n}_status=?,stage=?,resolution=?,resolution_note=?,closed_at=?,next_action_at=? WHERE id=? AND institution_id=?");
-            $q->execute([user()['id'],$note,$status,$nextStage,$resolution,$isFinal?$note:null,$closed,$next,$id,(int)$case['institution_id']]);
+            $q=db()->prepare("UPDATE claims_cases SET search_{$n}_due_at=?,search_{$n}_at=COALESCE(search_{$n}_at,UTC_TIMESTAMP()),search_{$n}_by=?,search_{$n}_result=?,search_{$n}_status=?,stage=?,resolution=?,resolution_note=?,closed_at=?,next_action_at=? WHERE id=? AND institution_id=?");
+            $q->execute([$dueDate,user()['id'],$note,$status,$nextStage,$resolution,$isFinal?$note:null,$closed,$next,$id,(int)$case['institution_id']]);
         }
         if($isFinal||$withdrawPartnerRequest||$freshState['visible']){
             partner_handoff_revoke($id);
@@ -528,7 +555,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         }
         if($withdrawPartnerRequest)event($id,'partner_handoff_revoked','Partner search request withdrawn by case owner.',['search_step'=>$n,'reason'=>'outcome_changed']);
         $eventOutcome=match($status){'complete'=>'item found','not_found'=>'item not found',default=>'partner search requested'};
-        event($id,$finalOnly?'resolution':'search_'.$n,($finalOnly?'Resolution recorded':('Search '.$n.' updated')).': '.$eventOutcome,['note'=>$note,'previous_status'=>$oldStatus]);
+        $eventDetails=['note'=>$note,'previous_status'=>$oldStatus];if(!$finalOnly)$eventDetails['due_date']=$dueDate;
+        event($id,$finalOnly?'resolution':'search_'.$n,($finalOnly?'Resolution recorded':('Search '.$n.' updated')).': '.$eventOutcome,$eventDetails);
         db()->commit();
         $case=case_by_id($id);
         $caseUrl=app_url().'/case.php?id='.(int)$case['id'];$almaNote='WRLC Claims Returned Case - '.$case['public_id']."\nSearch Notes: ".($note!==''?$note:'(No search notes entered)')."\nStep: ".($finalOnly?'Final resolution':'Search '.$n)."\nCase URL: ".$caseUrl;$nr=alma_append_claim_note($case,$almaNote);event($id,'alma_note',$nr['ok']?'Updated Alma user note':'Alma note update not completed',['ok'=>$nr['ok'],'skipped'=>$nr['skipped']??false,'error'=>$nr['error']??'']);
@@ -658,18 +686,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $assignedStaff=null;
         if($assign){$check=db()->prepare('SELECT u.id,u.email,u.display_name,i.name institution_name FROM users u JOIN institutions i ON i.id=u.institution_id WHERE u.id=? AND u.active=1 AND i.active=1');$check->execute([$assign]);$assignedStaff=$check->fetch()?:null;if(!$assignedStaff){flash('Choose an active staff account.','error');redirect(claims_case_path($id,$queueReturn));}}
         $assignmentChanged=(int)($case['assigned_to']??0)!==$assign;
-        $hasDue=array_key_exists('search_due_date',$_POST);$dueNumber=(int)($_POST['search_due_number']??0);$dueDate=trim((string)($_POST['search_due_date']??''));
-        if($dueNumber<1||$dueNumber>4)$dueNumber=(int)substr((string)$case['stage'],7);
-        $nextAction=$dueDate?:$case['next_action_at'];
-        if($hasDue&&$dueNumber>=1&&$dueNumber<=4){$q=db()->prepare('UPDATE claims_cases SET assigned_to=?,next_action_at=?,loan_type=?,partner_name=?,partner_email=?,partner_notify_email=?,search_'.$dueNumber.'_due_at=? WHERE id=? AND institution_id=?');$q->execute([$assign?:null,$nextAction,$loanType,$partnerName,$partnerEmail?:null,$partnerNotify?1:0,$dueDate?:null,$id,(int)$case['institution_id']]);}
-        else{$q=db()->prepare('UPDATE claims_cases SET assigned_to=?,next_action_at=?,loan_type=?,partner_name=?,partner_email=?,partner_notify_email=? WHERE id=? AND institution_id=?');$q->execute([$assign?:null,$case['next_action_at'],$loanType,$partnerName,$partnerEmail?:null,$partnerNotify?1:0,$id,(int)$case['institution_id']]);}
+        $q=db()->prepare('UPDATE claims_cases SET assigned_to=?,next_action_at=?,loan_type=?,partner_name=?,partner_email=?,partner_notify_email=? WHERE id=? AND institution_id=?');$q->execute([$assign?:null,$case['next_action_at'],$loanType,$partnerName,$partnerEmail?:null,$partnerNotify?1:0,$id,(int)$case['institution_id']]);
         if($loanType!==$case['loan_type']||$partnerName!==($case['partner_name']??'')||$partnerEmail!==trim((string)($case['partner_email']??''))||$partnerNotify!==(bool)($case['partner_notify_email']??0))partner_handoff_revoke($id);
         $updatedCase=case_by_id($id);
-        event($id,'case_updated','Case assignment, case type, partner details, or search due date updated',['loan_type'=>$loanType,'partner_notify_email'=>$partnerNotify,'search_due_number'=>$dueNumber]);
+        event($id,'case_updated','Case assignment, case type, or partner details updated',['loan_type'=>$loanType,'partner_notify_email'=>$partnerNotify]);
         if($assignmentChanged&&$assignedStaff){event($id,'assigned','Case assigned to '.$assignedStaff['display_name']);notify_case_assignee($updatedCase,$assignedStaff);}
         $partnerEmailChanged=$partnerEmail!==trim((string)($case['partner_email']??''));
         $partnerDetailsChanged=$loanType!==$case['loan_type']||$partnerName!==($case['partner_name']??'')||$partnerEmailChanged||!(bool)($case['partner_notify_email']??false);
-        $dueDateChanged=$nextAction!==($case['next_action_at']??null);
         $searchNotice='';
         if($partnerNotify&&$partnerEmail&&$updatedCase['stage']!=='closed'&&($partnerEmailChanged||$loanType!==$case['loan_type']||!(bool)($case['partner_notify_email']??false))){
             $searchNotice=' Search team settings saved. Review the request in Search handoff before sending.';
@@ -678,7 +701,6 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if($assignmentChanged)$details[]='The staff contact for this Claims Returned case changed.';
             if($partnerEmailChanged)$details[]='The partner email recipient list was changed. This message confirms the saved search request.';
             elseif($partnerDetailsChanged)$details[]='Partner contact settings were updated.';
-            if($dueDateChanged)$details[]='The next search date is now '.($nextAction?:'not scheduled').'.';
             if(!$details)$details[]='Assignment details were saved.';
             notify_partner_update($updatedCase,'Claims Returned case update: '.$updatedCase['item_title'],implode("\n",$details));
         }
@@ -820,7 +842,7 @@ if(!$case){
     echo '<div class="case-page-status-strip"><p id="live-alma-item-status" class="patron-item-status-row muted" role="status"><span class="alma-status-dot unknown" aria-hidden="true"></span>Live Alma item check · Checking status…</p><div class="case-page-status-actions">';
     if($shareUrl!=='')echo '<button type="button" class="button secondary permalink-button copy-share-link" data-copy-share-link="'.h($shareUrl).'" aria-label="Copy permalink" title="Copy permalink"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="8" width="11" height="13" rx="2"></rect><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4"></path></svg><span>Permalink</span></button><span class="copy-share-status" role="status" aria-live="polite"></span>';
     echo '</div></div></div><div class="case-page-divider" role="separator" aria-orientation="horizontal"></div>';
-    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=next-action-no-duplicate-20261208"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=search-reopened-marker-20261208"><link rel="stylesheet" href="assets/alma-search-hint.css?v=alma-overview-effects-20261208"><script src="assets/case-search-timeline.js?v=20261207" defer></script>';
+    echo '<link rel="stylesheet" href="assets/claim-next-action.css?v=search-due-date-20261211"><link rel="stylesheet" href="assets/case-receipts.css?v=20261207"><link rel="stylesheet" href="assets/case-search-timeline.css?v=search-reopened-marker-20261208"><link rel="stylesheet" href="assets/alma-search-hint.css?v=alma-overview-effects-20261208"><script src="assets/case-search-timeline.js?v=20261207" defer></script>';
     if($case['stage']==='closed'){
         echo render_claim_next_action($case,$queueReturn,($_GET['saved']??'')==='search');
     }

@@ -8,10 +8,14 @@
 .claim-next-info-card span:not(.badge) { color: #6b808d; font-size: .88rem; line-height: 1.35; }
 .case-search-inline-action .claim-next-heading > div > .eyebrow { margin: .25rem 0 0; }
 .claim-quick-search { display: grid; gap: .85rem; max-width: 42rem; margin-top: .75rem; }
+.claim-search-due { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:.65rem; }
+.claim-search-due label { margin:0; }
+.claim-search-due button { margin:0; white-space:nowrap; }
 .claim-search-locations { min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(14rem,100%),1fr)); gap: .5rem 1rem; padding: .75rem; border: 1px solid currentColor; border-radius: .5rem; }
 .claim-search-locations legend { padding-inline: .25rem; font-weight: 600; }
 .claim-search-locations .checkbox-label { align-items: start; }
 .claim-quick-search textarea { resize: vertical; }
+@media(max-width:520px) { .claim-search-due { grid-template-columns:minmax(0,1fr); } .claim-search-due button { justify-self:start; } }
 .claim-post-save { margin-top: .9rem; }
 @media (max-width: 680px) {
   .claim-next-info-card { min-width: 0; width: 100%; max-width: none; }
