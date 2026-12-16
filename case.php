@@ -508,12 +508,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $kind=$status==='complete'?'close_found':'close_not_found';
             $closePlan=claim_preview_plan($kind,$case);
             $closePlan['outcome']=$status==='complete'?'Item found':'Item not found';
-            $closePlan['partner_notes']=$note!==''&&(int)$case['partner_notify_email']===1&&trim((string)$case['partner_email'])!=='';
-            if($withdrawPartnerRequest){
-                $withdrawTargets=case_search_withdrawal_mailboxes($case,$n,$searchEvents);
-                $closePlan['targets']['Search team']=$withdrawTargets?implode(', ',$withdrawTargets):'No request was sent; no withdrawal email.';
-                $closePlan['partner_notes']=false;
-            }
+            $closeMail=claim_closure_partner_mail_plan($case,!$withdrawPartnerRequest&&case_has_partner_correspondence($case),
+                $withdrawPartnerRequest?case_search_withdrawal_mailboxes($case,$n,$searchEvents):null);
+            $closePlan=claim_apply_closure_partner_mail_preview($closePlan,$closeMail,$note!=='');
 
             $closureCheckin=$status==='complete'?alma_item_checkin_status($case):null;
             $warning=null;
@@ -539,7 +536,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $freshEvents=$fresh?case_search_events(db(),$id):[];
         $freshState=$fresh?case_search_handoff_state($fresh,$scope?:$n,$freshEvents):null;
         $withdrawMailboxes=$fresh&&$withdrawPartnerRequest?case_search_withdrawal_mailboxes($fresh,$n,$freshEvents):[];
-        if(!$fresh||!hash_equals($fingerprint,claim_preview_fingerprint($fresh))||(!$withdrawPartnerRequest&&!case_search_outcome_allowed($freshState,$status))){
+        $freshCloseMail=$fresh&&$isFinal?claim_closure_partner_mail_plan($fresh,!$withdrawPartnerRequest&&case_has_partner_correspondence($fresh),
+            $withdrawPartnerRequest?$withdrawMailboxes:null):null;
+        if(!$fresh||!hash_equals($fingerprint,claim_preview_fingerprint($fresh))||(!$withdrawPartnerRequest&&!case_search_outcome_allowed($freshState,$status))||($isFinal&&$freshCloseMail!==$closeMail)){
             db()->rollBack();flash('Case details changed. Review the current step again.','error');redirect($return);
         }
         if($finalOnly){
@@ -567,9 +566,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if($withdrawPartnerRequest){
             $withdrawal='The partner search request for this case has been withdrawn. No further action is required from your team at this time.';
             if($isFinal)$withdrawal.=' The case is now closed with outcome: '.($resolution==='complete'?'item found':'item not found').'.';
-            if($withdrawMailboxes)notify_partner_request_withdrawn($case,$withdrawal,$withdrawMailboxes);
-        }elseif($isFinal&&case_has_partner_correspondence($case))notify_partner_case_closed($case);
-        else notify_partner_update($case,'Partner search update: '.$case['item_title'],$partnerUpdate);
+            $targets=$isFinal?$closeMail['recipients']:$withdrawMailboxes;
+            if($targets)notify_partner_request_withdrawn($case,$withdrawal,$targets);
+        }elseif($isFinal&&$closeMail['kind']==='closure'){
+            notify_partner_case_closed($case,$closeMail['recipients']);
+        }elseif(!$isFinal||$closeMail['kind']==='update'){
+            notify_partner_update($case,'Partner search update: '.$case['item_title'],$partnerUpdate,'updated',$isFinal?$closeMail['recipients']:null);
+        }
         if($status==='complete'){$closedText=match($closureCheckin['state']??'unknown'){'checked_in'=>'Good news—we found your item, and Alma now shows it as checked in. Your account has been updated. Thank you for your patience while we looked into this.','checked_out'=>'Good news—we found your item. Alma still shows it as checked out to your account, so it may not yet be reflected as returned. Please contact your library so staff can confirm its return and help update your account.','checked_out_other_patron'=>'Good news—we found your item. Alma shows it is currently checked out to a different patron. Please contact your library if you have questions.','not_confirmed'=>'Good news—we found your item. Alma does not currently confirm that it has been checked in. Please contact your library if your account still shows a charge or if you have questions.','unknown'=>'Good news—we found your item. We could not confirm its check-in status in Alma, so please contact your library if your account still shows a charge or if you have questions.',default=>'Good news—we found your item. Please contact your library if your account still shows a charge or if you have questions.'};$closedNote=alma_append_claim_note($case,patron_notice_text($case,$closedText));event($id,'alma_note',$closedNote['ok']?'Added case closure note to Alma':'Case closure note not added to Alma',['ok'=>$closedNote['ok'],'already_present'=>$closedNote['already_present']??false,'skipped'=>$closedNote['skipped']??false,'error'=>$closedNote['error']??'']);notice_message($case,$closedText);}elseif($isFinal){$closedText='Thank you for your patience while we searched for your item. Unfortunately, we were unable to locate it. Any applicable lost-item replacement charges remain in place. If you think this result is incorrect or have questions, please contact your library—we are happy to help.';$closedNote=alma_append_claim_note($case,patron_notice_text($case,$closedText));event($id,'alma_note',$closedNote['ok']?'Added case closure note to Alma':'Case closure note not added to Alma',['ok'=>$closedNote['ok'],'already_present'=>$closedNote['already_present']??false,'skipped'=>$closedNote['skipped']??false,'error'=>$closedNote['error']??'']);notice_message($case,$closedText);}
         flash($isFinal?'Case completed.':'Search '.$n.' saved.');
         redirect(claims_case_path($id,$queueReturn,$withdrawPartnerRequest?['saved'=>'search','search'=>$n]:['saved'=>'search']));

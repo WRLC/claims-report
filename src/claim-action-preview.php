@@ -37,6 +37,45 @@ function claim_preview_plan(string $kind,array $case,?array $assignee=null): arr
     ];
 }
 
+/**
+ * Select exactly one partner message for a closure. The dedicated closure
+ * notice still closes the loop on an existing correspondence; Off suppresses
+ * routine updates, not an already-requested search's closure or withdrawal.
+ */
+function claim_closure_partner_mail_plan(array $case, bool $hasCorrespondence, ?array $withdrawalMailboxes=null): array {
+    $enabled=(int)($case['partner_notify_email']??0)===1;
+    $kind=match(true){
+        $withdrawalMailboxes!==null=>'withdrawal',
+        $hasCorrespondence=>'closure',
+        $enabled=>'update',
+        default=>'off',
+    };
+    $candidates=$withdrawalMailboxes??($kind==='off'?[]:email_addresses((string)($case['partner_email']??'')));
+    $recipients=[];
+    foreach($candidates as $address){
+        if(filter_var($address,FILTER_VALIDATE_EMAIL))$recipients[strtolower($address)]??=$address;
+    }
+    return ['kind'=>$kind,'recipients'=>array_values($recipients)];
+}
+
+function claim_apply_closure_partner_mail_preview(array $preview, array $mail, bool $hasNotes): array {
+    $recipients=$mail['recipients'];
+    $preview['targets']['Search team']=$recipients?implode(', ',$recipients):match($mail['kind']){
+        'off'=>'Email turned off',
+        'withdrawal'=>'No request was sent; no withdrawal email.',
+        default=>'No valid email address on file; no email will be sent.',
+    };
+    $preview['partner_notice']=!$recipients?'':match($mail['kind']){
+        'closure'=>'The search team will receive a case closure notice because there was prior correspondence. This notice is sent even when routine search team email is turned off.',
+        'withdrawal'=>'The previously contacted search team will receive a withdrawal notice with the case outcome.',
+        default=>'The search team will receive a case outcome update.',
+    };
+    $preview['partner_notes']=$hasNotes&&$mail['kind']==='update'&&$recipients!==[];
+    // Keep the actual delivery plan in the confirmation fingerprint.
+    $preview['partner_mail']=$mail;
+    return $preview;
+}
+
 function claim_preview_fingerprint(array $value): string {
     ksort($value);
     return hash('sha256',json_encode($value,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE));
@@ -83,6 +122,7 @@ function claim_render_preview(string $kind,array $plan,?array $case,string $retu
     if(!empty($plan['search_request']))echo '<h2>Search request</h2><p>No search request will be sent during case creation. After the case is created, review the current search step and send the request from the case page when you are ready.</p>';
     if(!empty($plan['partner_reopen_notice']))echo '<h2>Partner notification</h2><p>The partner will be told that the case has reopened. No search request will be sent; they will be contacted if their assistance is needed.</p>';
     if(isset($plan['outcome']))echo '<h2>Case outcome</h2><p>'.h($plan['outcome']).'</p>';
+    if(!empty($plan['partner_notice']))echo '<h2>Search team notification</h2><p>'.h($plan['partner_notice']).'</p>';
     if(!empty($plan['partner_notes']))echo '<p>The partner email will include the search notes you entered.</p>';
     echo '<h2>What will change in Alma</h2><p>'.h($plan['alma']).'</p><p class="muted">The tracker will not check in the item or change charges.</p>';
     echo '<form method="post" action="'.h(claims_case_path($id,$returnPath)).'"><input type="hidden" name="_csrf" value="'.h(csrf_token()).'"><input type="hidden" name="preview_token" value="'.h($token).'">'.($warning!==null?'<label class="checkbox-label"><input type="checkbox" name="confirm_checkin_warning" value="1" required> I’ve reviewed the item status in Alma.</label>':'').'<div class="actions"><button name="action" value="confirm_case_preview">'.h($action).'</button><button class="secondary" name="action" value="cancel_case_preview" formnovalidate>'.($id?'Cancel':'Back to intake').'</button></div></form></section>';

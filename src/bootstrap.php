@@ -444,10 +444,11 @@ function partner_notification_body(array $case,string $reason,?string $partnerLi
  $body.="\n\nCase reference: ".(string)($case['public_id']??'');
  return $body;
 }
-function notify_partner_update(array $case,string $subject,string $message,string $caseEvent='updated'): array {
- if((int)($case['partner_notify_email']??0)!==1||trim((string)($case['partner_email']??''))==='')return [];
+function notify_partner_update(array $case,string $subject,string $message,string $caseEvent='updated',?array $confirmedRecipients=null): array {
+ if($confirmedRecipients===[]||($confirmedRecipients===null&&((int)($case['partner_notify_email']??0)!==1||trim((string)($case['partner_email']??''))==='')))return [];
  $staff=null;if(!empty($case['assigned_to'])){$q=db()->prepare('SELECT u.display_name,u.email,i.name institution_name FROM users u JOIN institutions i ON i.id=u.institution_id WHERE u.id=?');$q->execute([(int)$case['assigned_to']]);$staff=$q->fetch()?:null;}
  $body=partner_notification_body($case,$message,null,$caseEvent,$staff);
+ if($confirmedRecipients!==null)return array_map(static fn(string $recipient): array=>case_receipt_email($case,'partner_update',$recipient,$subject,$body),$confirmedRecipients);
  return notify_case($case,'partner_update',$subject,$body,(string)$case['partner_email']);
 }
 function notify_partner_request_withdrawn(array $case,string $message,array $mailboxes): array {
@@ -461,8 +462,8 @@ function case_has_partner_correspondence(array $case): bool {
  $q=db()->prepare("SELECT 1 FROM notification_log WHERE case_id=? AND channel='email' AND status='sent' AND template_key LIKE 'partner_%' LIMIT 1");
  $q->execute([(int)$case['id']]);return (bool)$q->fetchColumn();
 }
-function notify_partner_case_closed(array $case): array {
- if(trim((string)($case['partner_email']??''))===''||!case_has_partner_correspondence($case))return [];
+function notify_partner_case_closed(array $case,array $confirmedRecipients): array {
+ if(!$confirmedRecipients)return [];
  $outcome=match((string)($case['resolution']??'')){'complete'=>'Item found','not_found'=>'Item not found',default=>'Case closed'};
  $body="Hello ".(trim((string)($case['partner_name']??''))?:'partner library')." team,\n\n";
  $body.="This Claims Returned case is now closed. The recorded outcome is: {$outcome}.\n\n";
@@ -470,7 +471,8 @@ function notify_partner_case_closed(array $case): array {
  $body.="Item: ".(trim((string)($case['item_title']??''))?:'Not provided')."\n";
  $body.="Barcode: ".(trim((string)($case['item_barcode']??''))?:'Not provided')."\n";
  $body.="Case reference: ".(string)($case['public_id']??'');
- return notify_case($case,'partner_case_closed','Claims Returned case closed: '.(string)($case['item_title']??'Case'),$body,(string)$case['partner_email']);
+ $subject='Claims Returned case closed: '.(string)($case['item_title']??'Case');
+ return array_map(static fn(string $recipient): array=>case_receipt_email($case,'partner_case_closed',$recipient,$subject,$body),$confirmedRecipients);
 }
 function notify_case_assignee(array $case,array $assignee): array {
  $to=trim((string)($assignee['email']??''));
